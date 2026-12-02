@@ -59,9 +59,17 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 14px;
   padding: 16px 24px;
   pointer-events: none;
   z-index: 10;
+}
+
+.hud-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
 }
 
 .hud-overlay button {
@@ -93,6 +101,57 @@ body {
   color: var(--text-primary);
   min-width: 3.2em;
   text-align: right;
+}
+
+.hud-score-value {
+  min-width: 2.5em;
+  font-weight: 700;
+  color: var(--neon-amber);
+  text-shadow: 0 0 10px rgba(255, 190, 11, 0.45);
+}
+
+.hud-rings-value {
+  min-width: auto;
+  font-weight: 700;
+  color: var(--neon-lime);
+}
+
+.hud-subvalue {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  padding-left: 6px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.hud-notification {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 22px;
+  font-size: 0.86rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: #05130b;
+  background: linear-gradient(90deg, var(--neon-lime), var(--neon-cyan));
+  border-radius: 999px;
+  box-shadow: 0 0 24px rgba(57, 255, 20, 0.55);
+  pointer-events: none;
+  z-index: 12;
+  animation: toastPop 0.22s ease-out;
+}
+
+@keyframes toastPop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
 }
 
 .fuel-bar {
@@ -322,4 +381,10 @@ body {
   display: flex;
   justify-content: center;
   gap: 12px;
+}
+
+@media (max-width: 960px) {
+  .hud-center {
+    display: none;
+  }
 }

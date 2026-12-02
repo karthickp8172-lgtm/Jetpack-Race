@@ -83,8 +83,11 @@ export class Renderer {
     this.drawStarfield(sceneState.stars, sceneState.arenaTime);
     this.drawArenaEnvironment(sceneState.gridOffset, sceneState.arenaTime);
     this.drawStartingPlatform(sceneState.arenaTime);
+    this.drawCheckpoints(sceneState.checkpoints);
     this.drawParticles(sceneState.player.particles);
+    this.drawParticles(sceneState.checkpointEffects?.particles);
     this.drawPlayer(sceneState.player, sceneState.arenaTime);
+    this.drawCheckpointEffects(sceneState.checkpointEffects);
 
     ctx.restore();
   }
@@ -352,6 +355,161 @@ export class Renderer {
     ctx.arc(X + WIDTH - 20, Y + 6, 4, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+  }
+
+  /**
+   * Draw futuristic neon checkpoint rings (distinct states for active vs. collected).
+   * @param {Array<object>} checkpoints
+   */
+  drawCheckpoints(checkpoints) {
+    if (!checkpoints || checkpoints.length === 0) {
+      return;
+    }
+
+    const { ctx } = this;
+
+    for (const cp of checkpoints) {
+      ctx.save();
+      ctx.translate(cp.x, cp.y);
+
+      if (cp.collected) {
+        // Collected state: muted emerald ring with checkmark
+        ctx.strokeStyle = 'rgba(57, 255, 20, 0.28)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([8, 8]);
+        ctx.beginPath();
+        ctx.arc(0, 0, cp.radius, cp.rotation, cp.rotation + Math.PI * 2);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(57, 255, 20, 0.08)';
+        ctx.beginPath();
+        ctx.arc(0, 0, cp.radius - 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp neon checkmark
+        ctx.strokeStyle = 'rgba(57, 255, 20, 0.72)';
+        ctx.lineWidth = 3.5;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-11, 1);
+        ctx.lineTo(-3, 9);
+        ctx.lineTo(12, -8);
+        ctx.stroke();
+
+        ctx.restore();
+        continue;
+      }
+
+      const pulse = 0.78 + 0.22 * Math.sin(cp.animTime * 4.2);
+
+      // Soft interior energy portal glow
+      const portalGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, cp.radius);
+      portalGrad.addColorStop(0, 'rgba(0, 245, 255, 0.04)');
+      portalGrad.addColorStop(0.72, 'rgba(0, 245, 255, 0.14)');
+      portalGrad.addColorStop(1, 'rgba(255, 43, 214, 0.22)');
+      ctx.fillStyle = portalGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, cp.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating segmented outer cyber-ring
+      ctx.save();
+      ctx.rotate(cp.rotation);
+      ctx.strokeStyle = COLORS.NEON_MAGENTA;
+      ctx.lineWidth = 3;
+      ctx.shadowColor = COLORS.NEON_MAGENTA;
+      ctx.shadowBlur = 12 * pulse;
+      for (let i = 0; i < 4; i += 1) {
+        const start = i * (Math.PI * 0.5) + 0.14;
+        const end = start + Math.PI * 0.28;
+        ctx.beginPath();
+        ctx.arc(0, 0, cp.radius + 7, start, end);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Main glowing cyan checkpoint ring
+      ctx.strokeStyle = COLORS.NEON_CYAN;
+      ctx.lineWidth = 5;
+      ctx.shadowColor = COLORS.NEON_CYAN;
+      ctx.shadowBlur = 18 * pulse;
+      ctx.beginPath();
+      ctx.arc(0, 0, cp.radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Bright inner edge highlight
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(244, 247, 255, 0.75)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, cp.radius - 3.5, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Checkpoint number & point tag
+      ctx.font = '700 13px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(244, 247, 255, 0.92)';
+      ctx.fillText(String(cp.order).padStart(2, '0'), 0, -5);
+
+      ctx.font = '700 10px "Cascadia Code", Consolas, monospace';
+      ctx.fillStyle = COLORS.NEON_AMBER;
+      ctx.fillText(`+${cp.points}`, 0, 10);
+
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Draw expanding shockwaves and floating score text after checkpoint collection.
+   * @param {{ shockwaves?: Array<object>, floatingTexts?: Array<object> }} effects
+   */
+  drawCheckpointEffects(effects) {
+    if (!effects) {
+      return;
+    }
+
+    const { ctx } = this;
+
+    if (effects.shockwaves) {
+      for (const wave of effects.shockwaves) {
+        const progress = Math.min(1, wave.life / wave.maxLife);
+        const radius =
+          wave.startRadius + (wave.endRadius - wave.startRadius) * progress;
+        const alpha = Math.max(0, 1 - progress);
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = wave.color;
+        ctx.lineWidth = Math.max(1, 5 * (1 - progress));
+        ctx.shadowColor = wave.color;
+        ctx.shadowBlur = 16;
+        ctx.beginPath();
+        ctx.arc(wave.x, wave.y, radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    if (effects.floatingTexts) {
+      for (const ft of effects.floatingTexts) {
+        const progress = Math.min(1, ft.life / ft.maxLife);
+        const alpha = Math.max(0, 1 - progress);
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = '800 20px "Cascadia Code", Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = ft.color;
+        ctx.shadowColor = ft.color;
+        ctx.shadowBlur = 12;
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+      }
+    }
   }
 
   /**

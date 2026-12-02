@@ -1,17 +1,19 @@
 import {
+  CHECKPOINT_CONFIG,
   GAME_CONFIG,
   GAME_STATES,
   STARFIELD_LAYERS,
 } from './config.js';
+import { CheckpointManager } from './checkpoints.js';
 import { InputManager } from './input.js';
 import { Player } from './player.js';
 import { Renderer } from './renderer.js';
 import { UIManager } from './ui.js';
 
 /**
- * Core Game controller for JETPACK RACE (Phase 02).
+ * Core Game controller for JETPACK RACE (Phase 03).
  * Orchestrates a single requestAnimationFrame loop, delta-time updates,
- * state transitions (loading, start, running, paused), and separated rendering.
+ * state transitions (loading, start, running, paused), checkpoints/scoring, and rendering.
  */
 export class Game {
   /**
@@ -21,12 +23,15 @@ export class Game {
     this.renderer = new Renderer(canvas);
     this.input = new InputManager();
     this.player = new Player();
+    this.checkpoints = new CheckpointManager();
     this.ui = new UIManager();
 
     this.state = GAME_STATES.LOADING;
     this.loadingElapsed = 0;
     this.arenaTime = 0;
     this.gridOffset = 0;
+    this.score = 0;
+    this.notificationTimer = 0;
     this.stars = this.createStarfield();
 
     this.rafId = null;
@@ -44,7 +49,16 @@ export class Game {
     this.bindEvents();
     this.ui.setLoadingProgress(0);
     this.ui.showStartScreen();
+    this.syncHud();
+  }
+
+  syncHud() {
     this.ui.updateFuel(this.player.getFuelRatio());
+    this.ui.updateScore(this.score);
+    this.ui.updateCheckpoints(
+      this.checkpoints.getCollectedCount(),
+      this.checkpoints.getTotalCount()
+    );
   }
 
   createStarfield() {
@@ -112,13 +126,17 @@ export class Game {
     }
 
     this.player.reset();
+    this.checkpoints.reset();
+    this.score = 0;
+    this.notificationTimer = 0;
     this.state = GAME_STATES.RUNNING;
     this.lastTimestamp = performance.now();
 
     this.ui.hideStartScreen();
     this.ui.hidePauseScreen();
+    this.ui.hideNotification();
     this.ui.showHud();
-    this.ui.updateFuel(this.player.getFuelRatio());
+    this.syncHud();
   }
 
   pauseGame() {
@@ -186,8 +204,15 @@ export class Game {
       return;
     }
 
+    const prevPlayerCenter = {
+      x: this.player.position.x,
+      y: this.player.position.y,
+    };
+
     this.updateEnvironment(dt);
     this.updatePlayer(dt);
+    this.updateCheckpoints(dt, prevPlayerCenter);
+    this.updateNotification(dt);
   }
 
   /**
@@ -221,6 +246,59 @@ export class Game {
   }
 
   /**
+   * Update checkpoint animations and award score on newly crossed rings.
+   * @param {number} dt
+   * @param {{ x: number, y: number }} prevPlayerCenter
+   */
+  updateCheckpoints(dt, prevPlayerCenter) {
+    this.checkpoints.updateAnimations(dt);
+
+    if (this.state !== GAME_STATES.RUNNING) {
+      return;
+    }
+
+    const newlyCollected = this.checkpoints.checkPlayerCollisions(
+      prevPlayerCenter,
+      this.player
+    );
+
+    if (newlyCollected.length === 0) {
+      return;
+    }
+
+    let pointsEarned = 0;
+    for (const cp of newlyCollected) {
+      pointsEarned += cp.points;
+    }
+
+    this.score += pointsEarned;
+    this.syncHud();
+
+    const message =
+      this.checkpoints.getRemainingCount() === 0
+        ? `ALL CHECKPOINTS CLEARED! +${pointsEarned}`
+        : `CHECKPOINT CLEARED! +${pointsEarned}`;
+
+    this.notificationTimer = CHECKPOINT_CONFIG.NOTIFICATION_DURATION;
+    this.ui.showNotification(message);
+  }
+
+  /**
+   * Count down temporary HUD notification banner using delta time.
+   * @param {number} dt
+   */
+  updateNotification(dt) {
+    if (this.notificationTimer <= 0) {
+      return;
+    }
+
+    this.notificationTimer = Math.max(0, this.notificationTimer - dt);
+    if (this.notificationTimer === 0) {
+      this.ui.hideNotification();
+    }
+  }
+
+  /**
    * Separated render phase.
    */
   render() {
@@ -229,6 +307,12 @@ export class Game {
       arenaTime: this.arenaTime,
       gridOffset: this.gridOffset,
       player: this.player,
+      checkpoints: this.checkpoints.checkpoints,
+      checkpointEffects: {
+        shockwaves: this.checkpoints.shockwaves,
+        particles: this.checkpoints.particles,
+        floatingTexts: this.checkpoints.floatingTexts,
+      },
     });
   }
 

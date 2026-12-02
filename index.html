@@ -24,11 +24,26 @@
             </div>
             <span id="hud-fuel-text" class="hud-value">100%</span>
           </div>
+
+          <div class="hud-badge">
+            <span class="hud-label">SCORE</span>
+            <span id="hud-score" class="hud-value hud-score-value">0</span>
+          </div>
+
+          <div class="hud-badge">
+            <span class="hud-label">RINGS</span>
+            <span class="hud-value hud-rings-value">
+              <span id="hud-checkpoints-collected">0</span>/<span id="hud-checkpoints-total">0</span>
+            </span>
+            <span class="hud-subvalue">
+              <span id="hud-checkpoints-remaining">0</span> LEFT
+            </span>
+          </div>
         </div>
 
         <div class="hud-center">
           <span class="hud-title">JETPACK RACE</span>
-          <span class="hud-phase">FLIGHT TEST ARENA</span>
+          <span class="hud-phase">CHECKPOINT CIRCUIT</span>
         </div>
 
         <div class="hud-right">
@@ -43,6 +58,17 @@
         </div>
       </header>
 
+      <!-- Short Checkpoint Notification Banner -->
+      <div
+        id="hud-notification"
+        class="hud-notification hidden"
+        role="status"
+        aria-live="polite"
+        aria-hidden="true"
+      >
+        CHECKPOINT CLEARED!
+      </div>
+
       <!-- Initial Loading / Start Screen -->
       <section
         id="start-screen"
@@ -52,10 +78,10 @@
         aria-labelledby="game-title"
       >
         <div class="panel start-panel">
-          <p class="eyebrow">NEON AERIAL CIRCUIT // PHASE 02</p>
+          <p class="eyebrow">NEON AERIAL CIRCUIT // PHASE 03</p>
           <h1 id="game-title" class="hero-title">JETPACK RACE</h1>
           <p class="subtitle">
-            Engage your neon thrusters, master gravity and momentum, and navigate the orbital arena.
+            Blast through the neon checkpoint rings across the orbital arena to rack up points.
           </p>
 
           <div id="loading-block" class="loading-block">

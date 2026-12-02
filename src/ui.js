@@ -19,6 +19,11 @@ export class UIManager {
 
     this.fuelFill = this.getElement('hud-fuel-fill');
     this.fuelText = this.getElement('hud-fuel-text');
+    this.scoreValue = this.getElement('hud-score');
+    this.checkpointsCollected = this.getElement('hud-checkpoints-collected');
+    this.checkpointsTotal = this.getElement('hud-checkpoints-total');
+    this.checkpointsRemaining = this.getElement('hud-checkpoints-remaining');
+    this.notificationBanner = this.getElement('hud-notification');
     this.errorMessage = this.getElement('error-message');
   }
 
@@ -89,6 +94,39 @@ export class UIManager {
   hideHud() {
     this.hudOverlay.classList.add('hidden');
     this.hudOverlay.setAttribute('aria-hidden', 'true');
+    this.hideNotification();
+  }
+
+  /**
+   * @param {number} score
+   */
+  updateScore(score) {
+    this.scoreValue.textContent = String(score);
+  }
+
+  /**
+   * @param {number} collected
+   * @param {number} total
+   */
+  updateCheckpoints(collected, total) {
+    const remaining = Math.max(0, total - collected);
+    this.checkpointsCollected.textContent = String(collected);
+    this.checkpointsTotal.textContent = String(total);
+    this.checkpointsRemaining.textContent = String(remaining);
+  }
+
+  /**
+   * @param {string} message
+   */
+  showNotification(message) {
+    this.notificationBanner.textContent = message;
+    this.notificationBanner.classList.remove('hidden');
+    this.notificationBanner.setAttribute('aria-hidden', 'false');
+  }
+
+  hideNotification() {
+    this.notificationBanner.classList.add('hidden');
+    this.notificationBanner.setAttribute('aria-hidden', 'true');
   }
 
   /**

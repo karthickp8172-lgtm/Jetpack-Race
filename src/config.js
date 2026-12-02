@@ -1,5 +1,5 @@
 /**
- * Central configuration and constants for JETPACK RACE (Phase 02).
+ * Central configuration and constants for JETPACK RACE (Phase 03).
  */
 
 export const GAME_CONFIG = Object.freeze({
@@ -98,4 +98,18 @@ export const PLAYER_CONFIG = Object.freeze({
   IDLE_BOB_AMPLITUDE: 3.5,
   IDLE_BOB_SPEED: 3.2,
   MAX_TILT_ANGLE: 0.28,
+});
+
+export const CHECKPOINT_CONFIG = Object.freeze({
+  DEFAULT_RADIUS: 42,
+  POINTS_PER_CHECKPOINT: 100,
+  NOTIFICATION_DURATION: 1.6,
+  ARENA_CHECKPOINTS: Object.freeze([
+    Object.freeze({ id: 1, x: 470, y: 390, radius: 42, points: 100 }),
+    Object.freeze({ id: 2, x: 645, y: 215, radius: 42, points: 100 }),
+    Object.freeze({ id: 3, x: 855, y: 345, radius: 42, points: 100 }),
+    Object.freeze({ id: 4, x: 1085, y: 185, radius: 44, points: 150 }),
+    Object.freeze({ id: 5, x: 1070, y: 500, radius: 42, points: 100 }),
+    Object.freeze({ id: 6, x: 745, y: 555, radius: 42, points: 100 }),
+  ]),
 });
