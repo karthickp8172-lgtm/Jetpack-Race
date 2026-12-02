@@ -1,0 +1,138 @@
+/**
+ * DOM UI controller for JETPACK RACE.
+ * Manages loading/start screen, pause overlay, HUD indicators, and fatal errors.
+ */
+export class UIManager {
+  constructor() {
+    this.startScreen = this.getElement('start-screen');
+    this.pauseScreen = this.getElement('pause-screen');
+    this.errorScreen = this.getElement('error-screen');
+    this.hudOverlay = this.getElement('hud-overlay');
+
+    this.loadingStatus = this.getElement('loading-status');
+    this.loadingPercent = this.getElement('loading-percent');
+    this.loadingBar = this.getElement('loading-bar');
+
+    this.startButton = this.getElement('btn-start');
+    this.pauseButton = this.getElement('btn-pause');
+    this.resumeButton = this.getElement('btn-resume');
+
+    this.fuelFill = this.getElement('hud-fuel-fill');
+    this.fuelText = this.getElement('hud-fuel-text');
+    this.errorMessage = this.getElement('error-message');
+  }
+
+  /**
+   * @param {string} id
+   * @returns {HTMLElement}
+   */
+  getElement(id) {
+    const element = document.getElementById(id);
+    if (!element) {
+      throw new Error(`Required UI element "#${id}" was not found in DOM.`);
+    }
+    return element;
+  }
+
+  /**
+   * Update loading progress bar on the initial screen.
+   * @param {number} progress Ratio from 0 to 1
+   */
+  setLoadingProgress(progress) {
+    const clamped = Math.max(0, Math.min(1, progress));
+    const percent = Math.round(clamped * 100);
+
+    this.loadingBar.style.width = `${percent}%`;
+    this.loadingPercent.textContent = `${percent}%`;
+
+    if (clamped >= 1) {
+      this.loadingStatus.textContent = 'ARENA SYSTEMS READY';
+      this.startButton.disabled = false;
+      this.startButton.textContent = 'START RACE';
+    } else {
+      this.loadingStatus.textContent = 'INITIALIZING ARENA SYSTEMS...';
+      this.startButton.disabled = true;
+      this.startButton.textContent = 'LOADING...';
+    }
+  }
+
+  showStartScreen() {
+    this.startScreen.classList.remove('hidden');
+    this.startScreen.setAttribute('aria-hidden', 'false');
+    this.hidePauseScreen();
+    this.hideHud();
+  }
+
+  hideStartScreen() {
+    this.startScreen.classList.add('hidden');
+    this.startScreen.setAttribute('aria-hidden', 'true');
+  }
+
+  showPauseScreen() {
+    this.pauseScreen.classList.remove('hidden');
+    this.pauseScreen.setAttribute('aria-hidden', 'false');
+  }
+
+  hidePauseScreen() {
+    this.pauseScreen.classList.add('hidden');
+    this.pauseScreen.setAttribute('aria-hidden', 'true');
+  }
+
+  showHud() {
+    this.hudOverlay.classList.remove('hidden');
+    this.hudOverlay.setAttribute('aria-hidden', 'false');
+  }
+
+  hideHud() {
+    this.hudOverlay.classList.add('hidden');
+    this.hudOverlay.setAttribute('aria-hidden', 'true');
+  }
+
+  /**
+   * @param {number} fuelRatio Normalized 0..1 fuel level
+   */
+  updateFuel(fuelRatio) {
+    const clamped = Math.max(0, Math.min(1, fuelRatio));
+    const percent = Math.round(clamped * 100);
+    this.fuelFill.style.width = `${percent}%`;
+    this.fuelText.textContent = `${percent}%`;
+
+    const progressBar = this.fuelFill.parentElement;
+    if (progressBar) {
+      progressBar.setAttribute('aria-valuenow', String(percent));
+    }
+  }
+
+  /**
+   * @param {string} message
+   */
+  showError(message) {
+    this.errorMessage.textContent = message;
+    this.errorScreen.classList.remove('hidden');
+    this.errorScreen.setAttribute('aria-hidden', 'false');
+    this.hideStartScreen();
+    this.hidePauseScreen();
+    this.hideHud();
+  }
+
+  /**
+   * @param {() => void} handler
+   */
+  onStart(handler) {
+    this.startButton.addEventListener('click', handler);
+  }
+
+  /**
+   * @param {() => void} handler
+   */
+  onPause(handler) {
+    this.pauseButton.addEventListener('click', handler);
+  }
+
+  /**
+   * @param {() => void} handler
+   */
+  onResume(handler) {
+    this.resumeButton.addEventListener('click', handler);
+  }
+}
