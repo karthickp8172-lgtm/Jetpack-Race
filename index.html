@@ -169,7 +169,10 @@
               RESUME
             </button>
             <button id="btn-pause-restart" class="btn btn-ghost" type="button">
-              RESTART
+              RESTART LEVEL
+            </button>
+            <button id="btn-pause-menu" class="btn btn-ghost" type="button">
+              MAIN MENU
             </button>
           </div>
         </div>
@@ -212,6 +215,47 @@
             </button>
             <button id="btn-restart" class="btn btn-ghost" type="button">
               RESTART LEVEL
+            </button>
+            <button id="btn-complete-menu" class="btn btn-ghost" type="button">
+              MAIN MENU
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Game Over Overlay -->
+      <section
+        id="gameover-screen"
+        class="screen-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="gameover-title"
+        aria-hidden="true"
+      >
+        <div class="panel gameover-panel">
+          <p class="eyebrow gameover-eyebrow">FLIGHT TERMINATED</p>
+          <h2 id="gameover-title" class="hero-title gameover-hero">GAME OVER</h2>
+          <p id="gameover-reason" class="subtitle">
+            Your jetpack ran out of fuel away from a recharge pad.
+          </p>
+
+          <div class="stats-grid stats-grid-two">
+            <div class="stat-card">
+              <span class="stat-label">FINAL SCORE</span>
+              <span id="gameover-score" class="stat-value stat-score">0</span>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">CHECKPOINTS</span>
+              <span id="gameover-checkpoints" class="stat-value stat-rings">0 / 5</span>
+            </div>
+          </div>
+
+          <div class="button-row">
+            <button id="btn-retry" class="btn btn-primary" type="button">
+              RETRY LEVEL
+            </button>
+            <button id="btn-gameover-menu" class="btn btn-ghost" type="button">
+              MAIN MENU
             </button>
           </div>
         </div>

@@ -1,5 +1,6 @@
 import {
   CHECKPOINT_CONFIG,
+  FUEL_CONFIG,
   GAME_CONFIG,
   GAME_STATES,
   HAZARD_CONFIG,
@@ -20,9 +21,10 @@ const LEVELS = Object.freeze({
 });
 
 /**
- * Core Game controller for JETPACK RACE (Phase 06).
+ * Core Game controller for JETPACK RACE (Phase 07).
  * Orchestrates a single requestAnimationFrame loop, delta-time updates,
- * Level 1 & Level 2 transitions, moving hazards, checkpoints/scoring, fuel, and rendering.
+ * reliable Main Menu / Playing / Paused / Level Completed / Game Over state machine,
+ * Level 1 & Level 2 transitions, hazards, checkpoints/scoring, fuel, and rendering.
  */
 export class Game {
   /**
@@ -44,6 +46,7 @@ export class Game {
     this.score = 0;
     this.notificationTimer = 0;
     this.finishWarningCooldown = 0;
+    this.strandedTimer = 0;
     this.stars = this.createStarfield();
 
     this.rafId = null;
@@ -57,6 +60,7 @@ export class Game {
     this.pauseGame = this.pauseGame.bind(this);
     this.resumeGame = this.resumeGame.bind(this);
     this.restartLevel = this.restartLevel.bind(this);
+    this.goToMainMenu = this.goToMainMenu.bind(this);
     this.selectLevel = this.selectLevel.bind(this);
     this.startNextLevel = this.startNextLevel.bind(this);
     this.dismissTutorial = this.dismissTutorial.bind(this);
@@ -117,6 +121,7 @@ export class Game {
     this.ui.onPause(this.pauseGame);
     this.ui.onResume(this.resumeGame);
     this.ui.onRestart(this.restartLevel);
+    this.ui.onMainMenu(this.goToMainMenu);
     this.ui.onDismissTutorial(this.dismissTutorial);
     this.ui.onSelectLevel(this.selectLevel);
     this.ui.onNextLevel(this.startNextLevel);
@@ -141,10 +146,7 @@ export class Game {
     }
 
     this.level = nextLevel;
-    this.player.reset(this.level.startPosition);
-    this.checkpoints.reset(this.level.checkpoints);
-    this.hazards.reset(this.level.hazards ?? []);
-    this.score = 0;
+    this.resetLevelEntities();
     this.applyLevelUI();
     this.syncHud();
   }
@@ -165,7 +167,7 @@ export class Game {
   }
 
   handleVisibilityChange() {
-    if (document.hidden && this.state === GAME_STATES.RUNNING) {
+    if (document.hidden && this.state === GAME_STATES.PLAYING) {
       this.pauseGame();
     }
   }
@@ -188,19 +190,25 @@ export class Game {
     this.isLoopRunning = false;
   }
 
-  resetRunState() {
+  resetLevelEntities() {
     this.player.reset(this.level.startPosition);
     this.checkpoints.reset(this.level.checkpoints);
     this.hazards.reset(this.level.hazards ?? []);
     this.score = 0;
     this.notificationTimer = 0;
     this.finishWarningCooldown = 0;
-    this.state = GAME_STATES.RUNNING;
+    this.strandedTimer = 0;
+  }
+
+  resetRunState() {
+    this.resetLevelEntities();
+    this.state = GAME_STATES.PLAYING;
     this.lastTimestamp = performance.now();
 
     this.ui.hideStartScreen();
     this.ui.hidePauseScreen();
     this.ui.hideCompleteScreen();
+    this.ui.hideGameOverScreen();
     this.ui.hideNotification();
     this.ui.hideHazardFlash();
     this.ui.showHud();
@@ -218,7 +226,7 @@ export class Game {
   }
 
   startGame() {
-    if (this.state !== GAME_STATES.START) {
+    if (this.state !== GAME_STATES.MAIN_MENU) {
       return;
     }
 
@@ -227,9 +235,10 @@ export class Game {
 
   restartLevel() {
     if (
-      this.state !== GAME_STATES.RUNNING &&
+      this.state !== GAME_STATES.PLAYING &&
       this.state !== GAME_STATES.PAUSED &&
-      this.state !== GAME_STATES.COMPLETED
+      this.state !== GAME_STATES.LEVEL_COMPLETED &&
+      this.state !== GAME_STATES.GAME_OVER
     ) {
       return;
     }
@@ -237,8 +246,22 @@ export class Game {
     this.resetRunState();
   }
 
+  goToMainMenu() {
+    if (this.state === GAME_STATES.LOADING) {
+      return;
+    }
+
+    this.resetLevelEntities();
+    this.state = GAME_STATES.MAIN_MENU;
+    this.lastTimestamp = performance.now();
+
+    this.applyLevelUI();
+    this.syncHud();
+    this.ui.showStartScreen();
+  }
+
   pauseGame() {
-    if (this.state !== GAME_STATES.RUNNING) {
+    if (this.state !== GAME_STATES.PLAYING) {
       return;
     }
 
@@ -251,13 +274,13 @@ export class Game {
       return;
     }
 
-    this.state = GAME_STATES.RUNNING;
+    this.state = GAME_STATES.PLAYING;
     this.lastTimestamp = performance.now();
     this.ui.hidePauseScreen();
   }
 
   togglePause() {
-    if (this.state === GAME_STATES.RUNNING) {
+    if (this.state === GAME_STATES.PLAYING) {
       this.pauseGame();
     } else if (this.state === GAME_STATES.PAUSED) {
       this.resumeGame();
@@ -294,21 +317,19 @@ export class Game {
       this.ui.setLoadingProgress(progress);
 
       if (progress >= 1) {
-        this.state = GAME_STATES.START;
+        this.state = GAME_STATES.MAIN_MENU;
       }
     }
 
-    if (this.state === GAME_STATES.PAUSED) {
+    if (
+      this.state === GAME_STATES.PAUSED ||
+      this.state === GAME_STATES.GAME_OVER ||
+      this.state === GAME_STATES.LEVEL_COMPLETED
+    ) {
       return;
     }
 
     this.updateEnvironment(dt);
-
-    if (this.state === GAME_STATES.COMPLETED) {
-      this.checkpoints.updateAnimations(dt);
-      this.hazards.update(dt);
-      return;
-    }
 
     const prevPlayerCenter = {
       x: this.player.position.x,
@@ -319,6 +340,7 @@ export class Game {
     this.updateHazards(dt);
     this.updateCheckpoints(dt, prevPlayerCenter);
     this.checkFinishLine(dt);
+    this.checkGameOver(dt);
     this.updateNotification(dt);
   }
 
@@ -344,13 +366,13 @@ export class Game {
    * @param {number} dt
    */
   updatePlayer(dt) {
-    const isRunning = this.state === GAME_STATES.RUNNING;
-    const activeInput = isRunning
+    const isPlaying = this.state === GAME_STATES.PLAYING;
+    const activeInput = isPlaying
       ? this.input.getState()
       : { thrust: false, up: false, horizontal: 0 };
 
-    this.player.update(dt, activeInput, isRunning, this.level.platforms);
-    if (isRunning) {
+    this.player.update(dt, activeInput, isPlaying, this.level.platforms);
+    if (isPlaying) {
       this.syncFuelHud();
     }
   }
@@ -363,7 +385,7 @@ export class Game {
   updateCheckpoints(dt, prevPlayerCenter) {
     this.checkpoints.updateAnimations(dt);
 
-    if (this.state !== GAME_STATES.RUNNING) {
+    if (this.state !== GAME_STATES.PLAYING) {
       return;
     }
 
@@ -400,7 +422,7 @@ export class Game {
   updateHazards(dt) {
     this.hazards.update(dt);
 
-    if (this.state !== GAME_STATES.RUNNING) {
+    if (this.state !== GAME_STATES.PLAYING) {
       return;
     }
 
@@ -433,7 +455,7 @@ export class Game {
    * @param {number} dt
    */
   checkFinishLine(dt) {
-    if (this.state !== GAME_STATES.RUNNING) {
+    if (this.state !== GAME_STATES.PLAYING) {
       return;
     }
 
@@ -461,8 +483,57 @@ export class Game {
     this.completeLevel();
   }
 
+  /**
+   * Detect stranded out-of-fuel failure condition without inventing extra lose rules.
+   * Runs after checkFinishLine() so gliding into an unlocked finish with 0% fuel still wins.
+   * @param {number} dt
+   */
+  checkGameOver(dt) {
+    if (this.state !== GAME_STATES.PLAYING) {
+      return;
+    }
+
+    const isStranded =
+      this.player.isOutOfFuel() &&
+      this.player.isGrounded &&
+      !this.player.isOnStartingPlatform;
+
+    if (!isStranded) {
+      this.strandedTimer = 0;
+      return;
+    }
+
+    this.strandedTimer += dt;
+    if (this.strandedTimer >= FUEL_CONFIG.strandedGraceDuration) {
+      this.triggerGameOver(
+        'Fuel depleted away from a recharge pad. Manage thrust carefully to reach the finish!'
+      );
+    }
+  }
+
+  triggerGameOver(reason) {
+    this.state = GAME_STATES.GAME_OVER;
+    this.player.velocity.x = 0;
+    this.player.velocity.y = 0;
+    this.player.isThrusting = false;
+
+    this.ui.hideNotification();
+    this.ui.hideTutorial();
+    this.ui.hideHazardFlash();
+    this.ui.showGameOverScreen({
+      reason,
+      score: this.score,
+      collected: this.checkpoints.getCollectedCount(),
+      total: this.checkpoints.getTotalCount(),
+    });
+  }
+
   completeLevel() {
-    this.state = GAME_STATES.COMPLETED;
+    this.state = GAME_STATES.LEVEL_COMPLETED;
+    this.player.velocity.x = 0;
+    this.player.velocity.y = 0;
+    this.player.isThrusting = false;
+
     this.ui.hideNotification();
     this.ui.hideTutorial();
     this.ui.hideHazardFlash();

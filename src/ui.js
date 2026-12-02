@@ -7,6 +7,7 @@ export class UIManager {
     this.startScreen = this.getElement('start-screen');
     this.pauseScreen = this.getElement('pause-screen');
     this.completeScreen = this.getElement('complete-screen');
+    this.gameOverScreen = this.getElement('gameover-screen');
     this.errorScreen = this.getElement('error-screen');
     this.hudOverlay = this.getElement('hud-overlay');
 
@@ -20,8 +21,12 @@ export class UIManager {
     this.pauseButton = this.getElement('btn-pause');
     this.resumeButton = this.getElement('btn-resume');
     this.pauseRestartButton = this.getElement('btn-pause-restart');
+    this.pauseMenuButton = this.getElement('btn-pause-menu');
     this.nextLevelButton = this.getElement('btn-next-level');
     this.restartButton = this.getElement('btn-restart');
+    this.completeMenuButton = this.getElement('btn-complete-menu');
+    this.retryButton = this.getElement('btn-retry');
+    this.gameOverMenuButton = this.getElement('btn-gameover-menu');
 
     this.tutorialPanel = this.getElement('tutorial-panel');
     this.tutorialList = this.getElement('tutorial-list');
@@ -33,6 +38,10 @@ export class UIManager {
     this.completeScore = this.getElement('complete-score');
     this.completeFuel = this.getElement('complete-fuel');
     this.completeCheckpoints = this.getElement('complete-checkpoints');
+
+    this.gameOverReason = this.getElement('gameover-reason');
+    this.gameOverScore = this.getElement('gameover-score');
+    this.gameOverCheckpoints = this.getElement('gameover-checkpoints');
 
     this.hudPhase = this.getElement('hud-phase');
     this.hazardFlash = this.getElement('hud-hazard-flash');
@@ -86,6 +95,8 @@ export class UIManager {
     this.startScreen.classList.remove('hidden');
     this.startScreen.setAttribute('aria-hidden', 'false');
     this.hidePauseScreen();
+    this.hideCompleteScreen();
+    this.hideGameOverScreen();
     this.hideHud();
   }
 
@@ -104,6 +115,7 @@ export class UIManager {
   hidePauseScreen() {
     this.resumeButton.blur();
     this.pauseRestartButton.blur();
+    this.pauseMenuButton.blur();
     this.pauseScreen.classList.add('hidden');
     this.pauseScreen.setAttribute('aria-hidden', 'true');
   }
@@ -172,8 +184,28 @@ export class UIManager {
   hideCompleteScreen() {
     this.restartButton.blur();
     this.nextLevelButton.blur();
+    this.completeMenuButton.blur();
     this.completeScreen.classList.add('hidden');
     this.completeScreen.setAttribute('aria-hidden', 'true');
+  }
+
+  /**
+   * @param {{ reason?: string, score: number, collected: number, total: number }} summary
+   */
+  showGameOverScreen({ reason, score, collected, total }) {
+    this.gameOverReason.textContent =
+      reason ?? 'Your jetpack ran out of fuel away from a recharge pad.';
+    this.gameOverScore.textContent = String(score);
+    this.gameOverCheckpoints.textContent = `${collected} / ${total}`;
+    this.gameOverScreen.classList.remove('hidden');
+    this.gameOverScreen.setAttribute('aria-hidden', 'false');
+  }
+
+  hideGameOverScreen() {
+    this.retryButton.blur();
+    this.gameOverMenuButton.blur();
+    this.gameOverScreen.classList.add('hidden');
+    this.gameOverScreen.setAttribute('aria-hidden', 'true');
   }
 
   /**
@@ -295,6 +327,8 @@ export class UIManager {
     this.errorScreen.setAttribute('aria-hidden', 'false');
     this.hideStartScreen();
     this.hidePauseScreen();
+    this.hideCompleteScreen();
+    this.hideGameOverScreen();
     this.hideHud();
   }
 
@@ -325,6 +359,16 @@ export class UIManager {
   onRestart(handler) {
     this.restartButton.addEventListener('click', handler);
     this.pauseRestartButton.addEventListener('click', handler);
+    this.retryButton.addEventListener('click', handler);
+  }
+
+  /**
+   * @param {() => void} handler
+   */
+  onMainMenu(handler) {
+    this.pauseMenuButton.addEventListener('click', handler);
+    this.completeMenuButton.addEventListener('click', handler);
+    this.gameOverMenuButton.addEventListener('click', handler);
   }
 
   /**

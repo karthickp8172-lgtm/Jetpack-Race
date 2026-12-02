@@ -1,5 +1,5 @@
 /**
- * Central configuration and constants for JETPACK RACE (Phase 05).
+ * Central configuration and constants for JETPACK RACE (Phase 07).
  */
 
 export const GAME_CONFIG = Object.freeze({
@@ -12,10 +12,11 @@ export const GAME_CONFIG = Object.freeze({
 
 export const GAME_STATES = Object.freeze({
   LOADING: 'loading',
-  START: 'start',
-  RUNNING: 'running',
+  MAIN_MENU: 'main_menu',
+  PLAYING: 'playing',
   PAUSED: 'paused',
-  COMPLETED: 'completed',
+  LEVEL_COMPLETED: 'level_completed',
+  GAME_OVER: 'game_over',
 });
 
 export const COLORS = Object.freeze({
@@ -97,6 +98,7 @@ export const FUEL_CONFIG = Object.freeze({
   regenEnabled: true,
   platformRegenRate: 28,
   regenDelay: 1.0,
+  strandedGraceDuration: 0.45,
 });
 
 export const PLAYER_CONFIG = Object.freeze({

@@ -586,6 +586,31 @@ body {
   color: var(--neon-lime);
 }
 
+.stats-grid-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.gameover-panel {
+  border-color: rgba(255, 59, 92, 0.55);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.7),
+    0 0 38px rgba(255, 59, 92, 0.2),
+    inset 0 0 24px rgba(255, 59, 92, 0.09);
+}
+
+.gameover-eyebrow {
+  color: #ff6b86;
+}
+
+.gameover-hero {
+  font-size: clamp(2rem, 4.5vw, 2.9rem);
+  background: linear-gradient(90deg, #ffffff 0%, #ff6b86 50%, var(--neon-amber) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 18px rgba(255, 59, 92, 0.4));
+}
+
 .level-select-row {
   display: flex;
   justify-content: center;
