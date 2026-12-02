@@ -64,16 +64,19 @@ export class UIManager {
   }
 
   hideStartScreen() {
+    this.startButton.blur();
     this.startScreen.classList.add('hidden');
     this.startScreen.setAttribute('aria-hidden', 'true');
   }
 
   showPauseScreen() {
+    this.pauseButton.blur();
     this.pauseScreen.classList.remove('hidden');
     this.pauseScreen.setAttribute('aria-hidden', 'false');
   }
 
   hidePauseScreen() {
+    this.resumeButton.blur();
     this.pauseScreen.classList.add('hidden');
     this.pauseScreen.setAttribute('aria-hidden', 'true');
   }

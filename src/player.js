@@ -1,13 +1,32 @@
-import { PLAYER_CONFIG } from './config.js';
+import {
+  ARENA_BOUNDS,
+  COLORS,
+  PLATFORM_CONFIG,
+  PLAYER_CONFIG,
+  PLAYER_PHYSICS,
+} from './config.js';
+
+const MAX_PARTICLES = 140;
 
 /**
- * Player entity foundation for JETPACK RACE.
- * Holds position, velocity, fuel, and idle animation state for Phase 01.
+ * Player entity for JETPACK RACE (Phase 02).
+ * Implements delta-time flight physics, arena/platform boundary collisions,
+ * reusable AABB collision properties, idle/flying animations, and thruster particles.
  */
 export class Player {
   constructor() {
     this.width = PLAYER_CONFIG.WIDTH;
     this.height = PLAYER_CONFIG.HEIGHT;
+    this.halfWidth = this.width * 0.5;
+    this.halfHeight = this.height * 0.5;
+
+    // Reusable collider metadata for future obstacles, pickups, and checkpoints.
+    this.collider = {
+      offsetX: 0,
+      offsetY: 0,
+      width: this.width,
+      height: this.height,
+    };
 
     this.position = {
       x: PLAYER_CONFIG.START_X,
@@ -22,10 +41,21 @@ export class Player {
     this.maxFuel = PLAYER_CONFIG.MAX_FUEL;
     this.fuel = PLAYER_CONFIG.MAX_FUEL;
 
-    this.idleTime = 0;
+    this.animTime = 0;
     this.hoverOffset = 0;
-    this.isThrusting = false;
+    this.breathingOffset = 0;
     this.tiltAngle = 0;
+    this.legAngle = 0;
+    this.animationState = 'idle';
+
+    this.isThrusting = false;
+    this.isGrounded = true;
+    this.isTouchingCeiling = false;
+    this.isTouchingWall = false;
+
+    this.particles = [];
+    this.exhaustAccumulator = 0;
+    this.trailAccumulator = 0;
   }
 
   reset() {
@@ -34,26 +64,309 @@ export class Player {
     this.velocity.x = 0;
     this.velocity.y = 0;
     this.fuel = this.maxFuel;
-    this.idleTime = 0;
+
+    this.animTime = 0;
     this.hoverOffset = 0;
-    this.isThrusting = false;
+    this.breathingOffset = 0;
     this.tiltAngle = 0;
+    this.legAngle = 0;
+    this.animationState = 'idle';
+
+    this.isThrusting = false;
+    this.isGrounded = true;
+    this.isTouchingCeiling = false;
+    this.isTouchingWall = false;
+
+    this.particles.length = 0;
+    this.exhaustAccumulator = 0;
+    this.trailAccumulator = 0;
   }
 
   /**
-   * Update idle hover animation and prepare input hooks for future physics phases.
-   * @param {number} dt Delta time in seconds
-   * @param {{ thrust: boolean, horizontal: number }} inputState
+   * Reusable axis-aligned bounding box (AABB) for collision checks.
    */
-  update(dt, inputState) {
-    this.idleTime += dt;
-    this.hoverOffset =
-      Math.sin(this.idleTime * PLAYER_CONFIG.IDLE_BOB_SPEED) *
-      PLAYER_CONFIG.IDLE_BOB_AMPLITUDE;
+  getBounds() {
+    const centerX = this.position.x + this.collider.offsetX;
+    const centerY = this.position.y + this.collider.offsetY;
+    const halfW = this.collider.width * 0.5;
+    const halfH = this.collider.height * 0.5;
 
-    this.isThrusting = Boolean(inputState?.thrust);
-    const targetTilt = (inputState?.horizontal ?? 0) * 0.08;
-    this.tiltAngle += (targetTilt - this.tiltAngle) * Math.min(1, dt * 10);
+    return {
+      x: centerX - halfW,
+      y: centerY - halfH,
+      width: this.collider.width,
+      height: this.collider.height,
+      left: centerX - halfW,
+      right: centerX + halfW,
+      top: centerY - halfH,
+      bottom: centerY + halfH,
+      centerX,
+      centerY,
+    };
+  }
+
+  /**
+   * Check AABB intersection against another rectangular entity.
+   * @param {{ x: number, y: number, width: number, height: number }} rect
+   */
+  intersects(rect) {
+    const b = this.getBounds();
+    return (
+      b.left < rect.x + rect.width &&
+      b.right > rect.x &&
+      b.top < rect.y + rect.height &&
+      b.bottom > rect.y
+    );
+  }
+
+  /**
+   * Update player simulation or menu idle animation.
+   * @param {number} dt Delta time in seconds
+   * @param {{ thrust?: boolean, up?: boolean, horizontal?: number }} inputState
+   * @param {boolean} isSimulatingPhysics True when game state is RUNNING
+   */
+  update(dt, inputState, isSimulatingPhysics = true) {
+    this.animTime += dt;
+
+    if (!isSimulatingPhysics) {
+      this.isThrusting = false;
+      this.animationState = 'idle';
+      this.hoverOffset =
+        Math.sin(this.animTime * PLAYER_CONFIG.IDLE_BOB_SPEED) *
+        PLAYER_CONFIG.IDLE_BOB_AMPLITUDE;
+      this.breathingOffset = 0;
+      this.tiltAngle = 0;
+      this.legAngle = 0;
+      return;
+    }
+
+    this.hoverOffset = 0;
+
+    const spaceThrust = Boolean(inputState?.thrust);
+    const upAssist = Boolean(inputState?.up) && !spaceThrust;
+    this.isThrusting = spaceThrust || upAssist;
+
+    // 1. Horizontal acceleration, momentum, and smooth friction deceleration
+    const horizontalInput = inputState?.horizontal ?? 0;
+    if (horizontalInput !== 0) {
+      this.velocity.x +=
+        horizontalInput * PLAYER_PHYSICS.horizontalAcceleration * dt;
+    } else {
+      this.velocity.x *= Math.exp(-PLAYER_PHYSICS.friction * dt);
+      if (Math.abs(this.velocity.x) < 2) {
+        this.velocity.x = 0;
+      }
+    }
+
+    this.velocity.x = Math.max(
+      -PLAYER_PHYSICS.maximumSpeed,
+      Math.min(PLAYER_PHYSICS.maximumSpeed, this.velocity.x)
+    );
+
+    // 2. Vertical acceleration: gravity vs jetpack thrust
+    this.velocity.y += PLAYER_PHYSICS.gravity * dt;
+
+    if (spaceThrust) {
+      this.velocity.y -= PLAYER_PHYSICS.thrustPower * dt;
+    } else if (upAssist) {
+      this.velocity.y -=
+        PLAYER_PHYSICS.thrustPower * PLAYER_PHYSICS.upAssistFactor * dt;
+    }
+
+    this.velocity.y = Math.max(
+      -PLAYER_PHYSICS.maximumRiseSpeed,
+      Math.min(PLAYER_PHYSICS.maximumFallSpeed, this.velocity.y)
+    );
+
+    // 3. Integrate position and resolve arena/platform boundaries
+    const prevBottom = this.position.y + this.halfHeight;
+    this.position.x += this.velocity.x * dt;
+    this.position.y += this.velocity.y * dt;
+
+    this.resolveCollisions(prevBottom);
+
+    // 4. Update animation state & particles
+    this.updateAnimation(dt);
+    this.emitParticles(dt);
+    this.updateParticles(dt);
+  }
+
+  /**
+   * Keep player within visible arena bounds and handle landing on starting platform.
+   * @param {number} prevBottom
+   */
+  resolveCollisions(prevBottom) {
+    this.isGrounded = false;
+    this.isTouchingCeiling = false;
+    this.isTouchingWall = false;
+
+    // Left / Right arena wall boundaries
+    if (this.position.x - this.halfWidth < ARENA_BOUNDS.LEFT) {
+      this.position.x = ARENA_BOUNDS.LEFT + this.halfWidth;
+      if (this.velocity.x < 0) {
+        this.velocity.x = 0;
+      }
+      this.isTouchingWall = true;
+    } else if (this.position.x + this.halfWidth > ARENA_BOUNDS.RIGHT) {
+      this.position.x = ARENA_BOUNDS.RIGHT - this.halfWidth;
+      if (this.velocity.x > 0) {
+        this.velocity.x = 0;
+      }
+      this.isTouchingWall = true;
+    }
+
+    // Starting platform top surface collision
+    const withinPlatformX =
+      this.position.x + this.halfWidth * 0.6 > PLATFORM_CONFIG.X &&
+      this.position.x - this.halfWidth * 0.6 <
+        PLATFORM_CONFIG.X + PLATFORM_CONFIG.WIDTH;
+
+    if (
+      withinPlatformX &&
+      this.velocity.y >= 0 &&
+      prevBottom <= PLATFORM_CONFIG.Y + 6 &&
+      this.position.y + this.halfHeight >= PLATFORM_CONFIG.Y
+    ) {
+      this.position.y = PLATFORM_CONFIG.Y - this.halfHeight;
+      this.velocity.y = 0;
+      this.isGrounded = true;
+    }
+
+    // Arena ceiling boundary
+    if (this.position.y - this.halfHeight < ARENA_BOUNDS.CEILING) {
+      this.position.y = ARENA_BOUNDS.CEILING + this.halfHeight;
+      if (this.velocity.y < 0) {
+        this.velocity.y = 0;
+      }
+      this.isTouchingCeiling = true;
+    }
+
+    // Arena floor boundary
+    if (this.position.y + this.halfHeight >= ARENA_BOUNDS.FLOOR) {
+      this.position.y = ARENA_BOUNDS.FLOOR - this.halfHeight;
+      if (this.velocity.y > 0) {
+        this.velocity.y = 0;
+      }
+      this.isGrounded = true;
+    }
+  }
+
+  updateAnimation(dt) {
+    const isMovingHorizontally = Math.abs(this.velocity.x) > 18;
+    const isIdle = this.isGrounded && !this.isThrusting && !isMovingHorizontally;
+    this.animationState = isIdle ? 'idle' : 'flying';
+
+    // Breathing animation while idle on platform/floor
+    const targetBreathing = isIdle
+      ? Math.sin(this.animTime * PLAYER_CONFIG.IDLE_BOB_SPEED) * 1.8
+      : 0;
+    this.breathingOffset +=
+      (targetBreathing - this.breathingOffset) * Math.min(1, dt * 12);
+
+    // Tilt character smoothly according to horizontal velocity
+    const speedRatio = this.velocity.x / PLAYER_PHYSICS.maximumSpeed;
+    const targetTilt = speedRatio * PLAYER_CONFIG.MAX_TILT_ANGLE;
+    this.tiltAngle += (targetTilt - this.tiltAngle) * Math.min(1, dt * 12);
+
+    // Subtle leg trail angle during flight
+    const targetLegAngle = this.isGrounded
+      ? 0
+      : Math.max(-0.35, Math.min(0.35, -speedRatio * 0.25 + (this.isThrusting ? 0.14 : -0.08)));
+    this.legAngle += (targetLegAngle - this.legAngle) * Math.min(1, dt * 10);
+  }
+
+  emitParticles(dt) {
+    // Exhaust particles when thrust is active
+    if (this.isThrusting) {
+      this.exhaustAccumulator += dt * 75;
+      while (this.exhaustAccumulator >= 1) {
+        this.exhaustAccumulator -= 1;
+        this.spawnExhaustParticle();
+      }
+    } else {
+      this.exhaustAccumulator = 0;
+    }
+
+    // Neon movement trail particles during flight or fast horizontal motion
+    const speed = Math.hypot(this.velocity.x, this.velocity.y);
+    if (!this.isGrounded || speed > 110) {
+      const rate = Math.min(48, 12 + speed * 0.06);
+      this.trailAccumulator += dt * rate;
+      while (this.trailAccumulator >= 1) {
+        this.trailAccumulator -= 1;
+        this.spawnMovementParticle();
+      }
+    } else {
+      this.trailAccumulator = 0;
+    }
+  }
+
+  spawnExhaustParticle() {
+    if (this.particles.length >= MAX_PARTICLES) {
+      this.particles.shift();
+    }
+
+    // Nozzle local offset (-14, 27) rotated by tiltAngle
+    const cos = Math.cos(this.tiltAngle);
+    const sin = Math.sin(this.tiltAngle);
+    const localX = -14;
+    const localY = 27;
+
+    const worldX = this.position.x + localX * cos - localY * sin;
+    const worldY = this.position.y + localX * sin + localY * cos;
+
+    const spread = (Math.random() - 0.5) * 90;
+    const exhaustSpeed = 190 + Math.random() * 140;
+    const palette = [COLORS.THRUST_ORANGE, COLORS.NEON_AMBER, COLORS.THRUST_BLUE];
+
+    this.particles.push({
+      x: worldX + (Math.random() - 0.5) * 6,
+      y: worldY,
+      vx: this.velocity.x * 0.25 - sin * exhaustSpeed + spread,
+      vy: Math.max(80, cos * exhaustSpeed + this.velocity.y * 0.2),
+      radius: 2.4 + Math.random() * 2.8,
+      life: 0,
+      maxLife: 0.22 + Math.random() * 0.18,
+      color: palette[Math.floor(Math.random() * palette.length)],
+      kind: 'exhaust',
+    });
+  }
+
+  spawnMovementParticle() {
+    if (this.particles.length >= MAX_PARTICLES) {
+      this.particles.shift();
+    }
+
+    const color =
+      Math.random() > 0.45 ? COLORS.NEON_CYAN : COLORS.NEON_MAGENTA;
+
+    this.particles.push({
+      x: this.position.x - Math.sign(this.velocity.x || 1) * 10 + (Math.random() - 0.5) * 14,
+      y: this.position.y + (Math.random() - 0.5) * 28,
+      vx: -this.velocity.x * 0.18 + (Math.random() - 0.5) * 24,
+      vy: -this.velocity.y * 0.12 + (Math.random() - 0.5) * 24,
+      radius: 1.5 + Math.random() * 1.8,
+      life: 0,
+      maxLife: 0.28 + Math.random() * 0.22,
+      color,
+      kind: 'trail',
+    });
+  }
+
+  updateParticles(dt) {
+    for (let i = this.particles.length - 1; i >= 0; i -= 1) {
+      const p = this.particles[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= Math.exp(-3 * dt);
+      p.vy *= Math.exp(-2 * dt);
+    }
   }
 
   getFuelRatio() {

@@ -9,7 +9,7 @@ import { Renderer } from './renderer.js';
 import { UIManager } from './ui.js';
 
 /**
- * Core Game controller for JETPACK RACE (Phase 01).
+ * Core Game controller for JETPACK RACE (Phase 02).
  * Orchestrates a single requestAnimationFrame loop, delta-time updates,
  * state transitions (loading, start, running, paused), and separated rendering.
  */
@@ -208,16 +208,16 @@ export class Game {
   }
 
   /**
-   * Update player idle state and input readiness.
+   * Update player physics, idle/flying animations, and particles.
    * @param {number} dt
    */
   updatePlayer(dt) {
-    const activeInput =
-      this.state === GAME_STATES.RUNNING
-        ? this.input.getState()
-        : { thrust: false, horizontal: 0 };
+    const isRunning = this.state === GAME_STATES.RUNNING;
+    const activeInput = isRunning
+      ? this.input.getState()
+      : { thrust: false, up: false, horizontal: 0 };
 
-    this.player.update(dt, activeInput);
+    this.player.update(dt, activeInput, isRunning);
   }
 
   /**

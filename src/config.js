@@ -1,5 +1,5 @@
 /**
- * Central configuration and constants for JETPACK RACE (Phase 01).
+ * Central configuration and constants for JETPACK RACE (Phase 02).
  */
 
 export const GAME_CONFIG = Object.freeze({
@@ -29,6 +29,9 @@ export const COLORS = Object.freeze({
   NEON_MAGENTA: '#ff2bd6',
   NEON_LIME: '#39ff14',
   NEON_AMBER: '#ffbe0b',
+  THRUST_CORE: '#e8fbff',
+  THRUST_BLUE: '#00b7ff',
+  THRUST_ORANGE: '#ff7b00',
   WHITE: '#f4f7ff',
   PLATFORM_BODY: '#121b3b',
   PLATFORM_DARK: '#090e24',
@@ -68,12 +71,31 @@ export const PLATFORM_CONFIG = Object.freeze({
   HEIGHT: 34,
 });
 
+export const ARENA_BOUNDS = Object.freeze({
+  LEFT: 18,
+  RIGHT: GAME_CONFIG.VIRTUAL_WIDTH - 18,
+  CEILING: 18,
+  FLOOR: GAME_CONFIG.VIRTUAL_HEIGHT - 28,
+});
+
+export const PLAYER_PHYSICS = Object.freeze({
+  gravity: 1180,
+  thrustPower: 2350,
+  upAssistFactor: 0.85,
+  horizontalAcceleration: 1850,
+  friction: 6.5,
+  maximumSpeed: 460,
+  maximumFallSpeed: 680,
+  maximumRiseSpeed: 540,
+});
+
 export const PLAYER_CONFIG = Object.freeze({
-  WIDTH: 52,
-  HEIGHT: 74,
+  WIDTH: 46,
+  HEIGHT: 70,
   START_X: PLATFORM_CONFIG.X + PLATFORM_CONFIG.WIDTH * 0.5,
-  START_Y: PLATFORM_CONFIG.Y - 74 * 0.5 - 6,
+  START_Y: PLATFORM_CONFIG.Y - 70 * 0.5,
   MAX_FUEL: 100,
-  IDLE_BOB_AMPLITUDE: 5,
+  IDLE_BOB_AMPLITUDE: 3.5,
   IDLE_BOB_SPEED: 3.2,
+  MAX_TILT_ANGLE: 0.28,
 });

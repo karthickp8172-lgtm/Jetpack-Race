@@ -1,4 +1,5 @@
 import {
+  ARENA_BOUNDS,
   COLORS,
   GAME_CONFIG,
   PLATFORM_CONFIG,
@@ -82,6 +83,7 @@ export class Renderer {
     this.drawStarfield(sceneState.stars, sceneState.arenaTime);
     this.drawArenaEnvironment(sceneState.gridOffset, sceneState.arenaTime);
     this.drawStartingPlatform(sceneState.arenaTime);
+    this.drawParticles(sceneState.player.particles);
     this.drawPlayer(sceneState.player, sceneState.arenaTime);
 
     ctx.restore();
@@ -246,6 +248,33 @@ export class Renderer {
     ctx.lineTo(width, horizonY);
     ctx.stroke();
     ctx.restore();
+
+    // Arena boundary rails (ceiling, floor, left/right containment guides)
+    ctx.save();
+    ctx.strokeStyle = 'rgba(0, 245, 255, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.shadowColor = COLORS.NEON_CYAN;
+    ctx.shadowBlur = 10;
+
+    // Ceiling & floor rails
+    ctx.beginPath();
+    ctx.moveTo(ARENA_BOUNDS.LEFT, ARENA_BOUNDS.CEILING);
+    ctx.lineTo(ARENA_BOUNDS.RIGHT, ARENA_BOUNDS.CEILING);
+    ctx.moveTo(ARENA_BOUNDS.LEFT, ARENA_BOUNDS.FLOOR);
+    ctx.lineTo(ARENA_BOUNDS.RIGHT, ARENA_BOUNDS.FLOOR);
+    ctx.stroke();
+
+    // Subtle side containment bars
+    ctx.strokeStyle = 'rgba(255, 43, 214, 0.22)';
+    ctx.shadowBlur = 0;
+    ctx.setLineDash([10, 14]);
+    ctx.beginPath();
+    ctx.moveTo(ARENA_BOUNDS.LEFT, ARENA_BOUNDS.CEILING);
+    ctx.lineTo(ARENA_BOUNDS.LEFT, ARENA_BOUNDS.FLOOR);
+    ctx.moveTo(ARENA_BOUNDS.RIGHT, ARENA_BOUNDS.CEILING);
+    ctx.lineTo(ARENA_BOUNDS.RIGHT, ARENA_BOUNDS.FLOOR);
+    ctx.stroke();
+    ctx.restore();
   }
 
   drawStartingPlatform(arenaTime) {
@@ -326,7 +355,35 @@ export class Renderer {
   }
 
   /**
-   * Draw the jetpack racer character and its idle animation.
+   * Draw exhaust and movement trail particles.
+   * @param {Array<object>} particles
+   */
+  drawParticles(particles) {
+    if (!particles || particles.length === 0) {
+      return;
+    }
+
+    const { ctx } = this;
+    ctx.save();
+    for (const p of particles) {
+      const progress = p.life / p.maxLife;
+      const alpha = Math.max(0, 1 - progress);
+      const radius = Math.max(0.5, p.radius * (1 - progress * 0.45));
+
+      ctx.globalAlpha = alpha * (p.kind === 'exhaust' ? 0.9 : 0.7);
+      ctx.fillStyle = p.color;
+      ctx.shadowColor = p.color;
+      ctx.shadowBlur = p.kind === 'exhaust' ? 10 : 8;
+
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Draw the jetpack racer character, idle/flying animations, and active jet flames.
    * @param {import('./player.js').Player} player
    * @param {number} arenaTime
    */
@@ -335,16 +392,23 @@ export class Renderer {
     const drawX = player.position.x;
     const drawY = player.position.y + player.hoverOffset;
 
-    // Holographic hover shadow on starting platform
-    const shadowScale = 1 - (player.hoverOffset / 25);
+    // Dynamic ground shadow on starting platform or arena floor below player
+    const overPlatform =
+      drawX >= PLATFORM_CONFIG.X &&
+      drawX <= PLATFORM_CONFIG.X + PLATFORM_CONFIG.WIDTH &&
+      drawY + player.halfHeight <= PLATFORM_CONFIG.Y + 4;
+    const shadowY = overPlatform ? PLATFORM_CONFIG.Y + 2 : ARENA_BOUNDS.FLOOR + 2;
+    const altitude = Math.max(0, shadowY - (drawY + player.halfHeight));
+    const shadowFactor = Math.max(0.25, 1 - altitude / 420);
+
     ctx.save();
-    ctx.fillStyle = 'rgba(0, 245, 255, 0.25)';
+    ctx.fillStyle = `rgba(0, 245, 255, ${0.28 * shadowFactor})`;
     ctx.beginPath();
     ctx.ellipse(
       drawX,
-      PLATFORM_CONFIG.Y + 2,
-      26 * shadowScale,
-      5 * shadowScale,
+      shadowY,
+      26 * shadowFactor,
+      5 * shadowFactor,
       0,
       0,
       Math.PI * 2
@@ -356,91 +420,142 @@ export class Renderer {
     ctx.translate(drawX, drawY);
     ctx.rotate(player.tiltAngle);
 
+    // Subtle thrust glow halo behind jetpack nozzle when thrusting
+    if (player.isThrusting) {
+      const thrustHalo = ctx.createRadialGradient(-14, 30, 2, -14, 32, 42);
+      thrustHalo.addColorStop(0, 'rgba(0, 183, 255, 0.55)');
+      thrustHalo.addColorStop(0.45, 'rgba(255, 123, 0, 0.32)');
+      thrustHalo.addColorStop(1, 'rgba(255, 123, 0, 0)');
+      ctx.fillStyle = thrustHalo;
+      ctx.beginPath();
+      ctx.arc(-14, 32, 42, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     // Jetpack unit behind torso
     ctx.fillStyle = '#1d2b57';
-    ctx.strokeStyle = COLORS.NEON_MAGENTA;
+    ctx.strokeStyle = player.isThrusting ? COLORS.NEON_AMBER : COLORS.NEON_MAGENTA;
     ctx.lineWidth = 2;
-    this.drawRoundedRect(-22, -16, 16, 36, 5);
+    this.drawRoundedRect(-22, -15 + player.breathingOffset, 16, 35, 5);
     ctx.fill();
     ctx.stroke();
 
     // Jetpack power core
-    const corePulse = 0.7 + 0.3 * Math.sin(arenaTime * 6);
-    ctx.fillStyle = `rgba(0, 245, 255, ${corePulse})`;
-    ctx.fillRect(-17, -6, 6, 14);
+    const corePulse = player.isThrusting
+      ? 0.95
+      : 0.65 + 0.3 * Math.sin(arenaTime * 6);
+    ctx.fillStyle = player.isThrusting
+      ? `rgba(255, 190, 11, ${corePulse})`
+      : `rgba(0, 245, 255, ${corePulse})`;
+    ctx.fillRect(-17, -5 + player.breathingOffset, 6, 14);
 
     // Jetpack exhaust nozzle
     ctx.fillStyle = '#0c132d';
-    ctx.fillRect(-20, 20, 12, 7);
+    ctx.fillRect(-20, 20 + player.breathingOffset, 12, 7);
 
-    // Thruster flame (idle shimmer, brighter when thrust input is active)
-    const flameLength = player.isThrusting
-      ? 24 + Math.sin(arenaTime * 36) * 6
-      : 10 + Math.sin(arenaTime * 20) * 3;
-    const flameGrad = ctx.createLinearGradient(-14, 27, -14, 27 + flameLength);
-    flameGrad.addColorStop(0, '#ffffff');
-    flameGrad.addColorStop(0.35, COLORS.NEON_CYAN);
-    flameGrad.addColorStop(1, 'rgba(255, 43, 214, 0)');
-    ctx.fillStyle = flameGrad;
-    ctx.beginPath();
-    ctx.moveTo(-19, 27);
-    ctx.lineTo(-9, 27);
-    ctx.lineTo(-14, 27 + flameLength);
-    ctx.closePath();
-    ctx.fill();
+    // Animated blue/orange jet flames (shown ONLY when thrust is active)
+    if (player.isThrusting) {
+      const flicker = Math.sin(arenaTime * 48) * 5 + Math.cos(arenaTime * 73) * 3;
+      const outerLen = 30 + flicker;
+      const midLen = 22 + flicker * 0.75;
+      const coreLen = 13 + flicker * 0.45;
+      const nozzleY = 27 + player.breathingOffset;
 
-    // Legs / racing boots
+      // Outer orange flame
+      const orangeGrad = ctx.createLinearGradient(-14, nozzleY, -14, nozzleY + outerLen);
+      orangeGrad.addColorStop(0, COLORS.THRUST_ORANGE);
+      orangeGrad.addColorStop(0.55, 'rgba(255, 123, 0, 0.8)');
+      orangeGrad.addColorStop(1, 'rgba(255, 123, 0, 0)');
+      ctx.fillStyle = orangeGrad;
+      ctx.beginPath();
+      ctx.moveTo(-21, nozzleY);
+      ctx.lineTo(-7, nozzleY);
+      ctx.lineTo(-14, nozzleY + outerLen);
+      ctx.closePath();
+      ctx.fill();
+
+      // Middle electric blue flame
+      const blueGrad = ctx.createLinearGradient(-14, nozzleY, -14, nozzleY + midLen);
+      blueGrad.addColorStop(0, COLORS.THRUST_CORE);
+      blueGrad.addColorStop(0.45, COLORS.THRUST_BLUE);
+      blueGrad.addColorStop(1, 'rgba(0, 183, 255, 0)');
+      ctx.fillStyle = blueGrad;
+      ctx.beginPath();
+      ctx.moveTo(-18.5, nozzleY);
+      ctx.lineTo(-9.5, nozzleY);
+      ctx.lineTo(-14, nozzleY + midLen);
+      ctx.closePath();
+      ctx.fill();
+
+      // Inner white-blue plasma core
+      ctx.fillStyle = COLORS.THRUST_CORE;
+      ctx.beginPath();
+      ctx.moveTo(-16.5, nozzleY);
+      ctx.lineTo(-11.5, nozzleY);
+      ctx.lineTo(-14, nozzleY + coreLen);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Legs / racing boots (rotate slightly during flying animation)
+    ctx.save();
+    ctx.translate(0, 16);
+    ctx.rotate(player.legAngle);
     ctx.fillStyle = '#18244a';
     ctx.strokeStyle = COLORS.NEON_CYAN;
     ctx.lineWidth = 1.6;
-    this.drawRoundedRect(-9, 14, 9, 19, 3);
+    this.drawRoundedRect(-9, 0, 9, 19, 3);
     ctx.fill();
     ctx.stroke();
-    this.drawRoundedRect(3, 14, 9, 19, 3);
+    this.drawRoundedRect(3, 0, 9, 19, 3);
     ctx.fill();
     ctx.stroke();
+    ctx.restore();
 
     // Aerodynamic torso suit
     ctx.fillStyle = '#253872';
     ctx.strokeStyle = COLORS.NEON_CYAN;
     ctx.lineWidth = 2;
-    this.drawRoundedRect(-10, -14, 24, 30, 8);
+    this.drawRoundedRect(-10, -13 + player.breathingOffset, 24, 30, 8);
     ctx.fill();
     ctx.stroke();
 
     // Chest neon racing stripe
     ctx.fillStyle = COLORS.NEON_MAGENTA;
-    ctx.fillRect(-4, -8, 12, 4);
+    ctx.fillRect(-4, -7 + player.breathingOffset, 12, 4);
 
     // Helmet
     ctx.fillStyle = '#e7f4ff';
     ctx.strokeStyle = COLORS.NEON_CYAN;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(3, -24, 13, 0, Math.PI * 2);
+    ctx.arc(3, -22 + player.breathingOffset, 13, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
     // Neon visor
     ctx.save();
     ctx.fillStyle = '#041226';
-    ctx.beginPath();
-    ctx.roundRect(1, -29, 14, 9, 4);
+    this.drawRoundedRect(1, -27 + player.breathingOffset, 14, 9, 4);
     ctx.fill();
 
     ctx.fillStyle = COLORS.NEON_CYAN;
     ctx.shadowColor = COLORS.NEON_CYAN;
     ctx.shadowBlur = 10;
-    ctx.fillRect(4, -26, 9, 3);
+    ctx.fillRect(4, -24 + player.breathingOffset, 9, 3);
     ctx.restore();
 
-    // Forward arm
+    // Forward arm (slight lift when flying)
+    ctx.save();
+    ctx.translate(2, -7 + player.breathingOffset);
+    ctx.rotate(player.animationState === 'flying' ? -0.18 : 0);
     ctx.fillStyle = '#324a94';
     ctx.strokeStyle = COLORS.NEON_CYAN;
     ctx.lineWidth = 1.5;
-    this.drawRoundedRect(2, -8, 13, 8, 4);
+    this.drawRoundedRect(0, 0, 13, 8, 4);
     ctx.fill();
     ctx.stroke();
+    ctx.restore();
 
     ctx.restore();
   }
