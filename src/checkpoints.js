@@ -165,17 +165,28 @@ export class CheckpointManager {
   }
 
   spawnCollectionEffect(checkpoint) {
-    this.shockwaves.push({
-      x: checkpoint.x,
-      y: checkpoint.y,
-      startRadius: checkpoint.radius * 0.85,
-      endRadius: checkpoint.radius * 2.1,
-      life: 0,
-      maxLife: 0.45,
-      color: COLORS.NEON_LIME,
-    });
+    this.shockwaves.push(
+      {
+        x: checkpoint.x,
+        y: checkpoint.y,
+        startRadius: checkpoint.radius * 0.85,
+        endRadius: checkpoint.radius * 2.25,
+        life: 0,
+        maxLife: 0.48,
+        color: COLORS.NEON_LIME,
+      },
+      {
+        x: checkpoint.x,
+        y: checkpoint.y,
+        startRadius: checkpoint.radius * 0.5,
+        endRadius: checkpoint.radius * 1.65,
+        life: 0,
+        maxLife: 0.34,
+        color: COLORS.NEON_CYAN,
+      }
+    );
 
-    const particleCount = 22;
+    const particleCount = 28;
     for (let i = 0; i < particleCount; i += 1) {
       const angle = (Math.PI * 2 * i) / particleCount + (Math.random() - 0.5) * 0.25;
       const speed = 120 + Math.random() * 170;

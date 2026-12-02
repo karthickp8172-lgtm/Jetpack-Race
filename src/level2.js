@@ -19,6 +19,10 @@ const START_PLATFORM = Object.freeze({
 export const LEVEL_2 = Object.freeze({
   id: 2,
   name: 'LEVEL 2: HAZARD RACE',
+  shortTitle: 'LEVEL 2: HAZARDS',
+  difficulty: 'CHALLENGING',
+  description:
+    'Thread 7 tighter checkpoints while dodging moving drones and plasma barriers.',
   hudPhaseLabel: 'LEVEL 2 • HAZARD RACE',
   completeEyebrow: 'HAZARD CIRCUIT CLEARED',
   completeTitle: 'LEVEL 2 COMPLETE!',

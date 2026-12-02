@@ -12,6 +12,7 @@ export class HazardManager {
     this.layout = layout;
     this.hazards = [];
     this.particles = [];
+    this.shockwaves = [];
     this.reset(layout);
   }
 
@@ -54,6 +55,7 @@ export class HazardManager {
     });
 
     this.particles.length = 0;
+    this.shockwaves.length = 0;
   }
 
   /**
@@ -82,6 +84,14 @@ export class HazardManager {
       p.y += p.vy * dt;
       p.vx *= Math.exp(-4 * dt);
       p.vy *= Math.exp(-4 * dt);
+    }
+
+    for (let i = this.shockwaves.length - 1; i >= 0; i -= 1) {
+      const wave = this.shockwaves[i];
+      wave.life += dt;
+      if (wave.life >= wave.maxLife) {
+        this.shockwaves.splice(i, 1);
+      }
     }
   }
 
@@ -118,7 +128,17 @@ export class HazardManager {
    * @param {number} y
    */
   spawnHitEffect(x, y) {
-    const count = 18;
+    this.shockwaves.push({
+      x,
+      y,
+      startRadius: 12,
+      endRadius: 72,
+      life: 0,
+      maxLife: 0.36,
+      color: '#ff3b5c',
+    });
+
+    const count = 22;
     for (let i = 0; i < count; i += 1) {
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.3;
       const speed = 110 + Math.random() * 190;

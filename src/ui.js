@@ -16,6 +16,21 @@ export class UIManager {
     this.loadingBar = this.getElement('loading-bar');
 
     this.startButton = this.getElement('btn-start');
+    this.openLevelsButton = this.getElement('btn-open-levels');
+    this.closeLevelsButton = this.getElement('btn-close-levels');
+    this.playSelectedButton = this.getElement('btn-play-selected');
+    this.soundToggleButton = this.getElement('btn-sound-toggle');
+    this.hudSoundButton = this.getElement('btn-hud-sound');
+
+    this.menuMainView = this.getElement('menu-main-view');
+    this.menuLevelsView = this.getElement('menu-levels-view');
+    this.selectedLevelBadge = this.getElement('menu-selected-level-badge');
+
+    this.level1Difficulty = this.getElement('level-1-difficulty');
+    this.level1Desc = this.getElement('level-1-desc');
+    this.level2Difficulty = this.getElement('level-2-difficulty');
+    this.level2Desc = this.getElement('level-2-desc');
+
     this.selectLevel1Button = this.getElement('btn-select-level-1');
     this.selectLevel2Button = this.getElement('btn-select-level-2');
     this.pauseButton = this.getElement('btn-pause');
@@ -83,15 +98,18 @@ export class UIManager {
     if (clamped >= 1) {
       this.loadingStatus.textContent = 'ARENA SYSTEMS READY';
       this.startButton.disabled = false;
-      this.startButton.textContent = 'START RACE';
+      this.startButton.textContent = 'PLAY';
+      this.playSelectedButton.disabled = false;
     } else {
       this.loadingStatus.textContent = 'INITIALIZING ARENA SYSTEMS...';
       this.startButton.disabled = true;
       this.startButton.textContent = 'LOADING...';
+      this.playSelectedButton.disabled = true;
     }
   }
 
   showStartScreen() {
+    this.showMainMenuView();
     this.startScreen.classList.remove('hidden');
     this.startScreen.setAttribute('aria-hidden', 'false');
     this.hidePauseScreen();
@@ -102,8 +120,27 @@ export class UIManager {
 
   hideStartScreen() {
     this.startButton.blur();
+    this.playSelectedButton.blur();
+    this.openLevelsButton.blur();
+    this.closeLevelsButton.blur();
     this.startScreen.classList.add('hidden');
     this.startScreen.setAttribute('aria-hidden', 'true');
+  }
+
+  showMainMenuView() {
+    this.closeLevelsButton.blur();
+    this.menuLevelsView.classList.add('hidden');
+    this.menuLevelsView.setAttribute('aria-hidden', 'true');
+    this.menuMainView.classList.remove('hidden');
+    this.menuMainView.setAttribute('aria-hidden', 'false');
+  }
+
+  showLevelSelectView() {
+    this.openLevelsButton.blur();
+    this.menuMainView.classList.add('hidden');
+    this.menuMainView.setAttribute('aria-hidden', 'true');
+    this.menuLevelsView.classList.remove('hidden');
+    this.menuLevelsView.setAttribute('aria-hidden', 'false');
   }
 
   showPauseScreen() {
@@ -209,14 +246,38 @@ export class UIManager {
   }
 
   /**
-   * Update active level label in HUD and active state on start-screen level buttons.
-   * @param {number} levelId
-   * @param {string} hudLabel
+   * Populate level selection card metadata from level configs.
+   * @param {object} level1
+   * @param {object} level2
    */
-  setActiveLevelUI(levelId, hudLabel) {
-    this.hudPhase.textContent = hudLabel;
-    this.selectLevel1Button.classList.toggle('is-active', levelId === 1);
-    this.selectLevel2Button.classList.toggle('is-active', levelId === 2);
+  setLevelMetadata(level1, level2) {
+    this.level1Difficulty.textContent = level1.difficulty ?? 'EASY';
+    this.level1Desc.textContent = level1.description ?? '';
+    this.level2Difficulty.textContent = level2.difficulty ?? 'CHALLENGING';
+    this.level2Desc.textContent = level2.description ?? '';
+  }
+
+  /**
+   * Update active level label in HUD, main menu badge, and level cards.
+   * @param {object} level
+   */
+  setActiveLevelUI(level) {
+    this.hudPhase.textContent = level.hudPhaseLabel ?? level.name;
+    this.selectedLevelBadge.textContent = `${level.shortTitle ?? level.name} • ${level.difficulty ?? 'STANDARD'}`;
+    this.selectLevel1Button.classList.toggle('is-active', level.id === 1);
+    this.selectLevel2Button.classList.toggle('is-active', level.id === 2);
+  }
+
+  /**
+   * Sync sound toggle button labels across main menu and HUD.
+   * @param {boolean} enabled
+   */
+  setSoundEnabled(enabled) {
+    const label = enabled ? 'SOUND: ON' : 'SOUND: OFF';
+    this.soundToggleButton.textContent = label;
+    this.hudSoundButton.textContent = label;
+    this.soundToggleButton.classList.toggle('is-muted', !enabled);
+    this.hudSoundButton.classList.toggle('is-muted', !enabled);
   }
 
   triggerHazardFlash() {
@@ -337,6 +398,36 @@ export class UIManager {
    */
   onStart(handler) {
     this.startButton.addEventListener('click', handler);
+    this.playSelectedButton.addEventListener('click', handler);
+  }
+
+  /**
+   * @param {() => void} handler
+   */
+  onSoundToggle(handler) {
+    this.soundToggleButton.addEventListener('click', () => {
+      this.soundToggleButton.blur();
+      handler();
+    });
+    this.hudSoundButton.addEventListener('click', () => {
+      this.hudSoundButton.blur();
+      handler();
+    });
+  }
+
+  /**
+   * @param {() => void} onOpen
+   * @param {() => void} onClose
+   */
+  onLevelMenuToggle(onOpen, onClose) {
+    this.openLevelsButton.addEventListener('click', () => {
+      this.showLevelSelectView();
+      onOpen?.();
+    });
+    this.closeLevelsButton.addEventListener('click', () => {
+      this.showMainMenuView();
+      onClose?.();
+    });
   }
 
   /**

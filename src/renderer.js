@@ -70,9 +70,11 @@ export class Renderer {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.drawBackdropFill(sceneState.theme);
 
-    // Apply consistent virtual coordinate system transform.
+    // Apply consistent virtual coordinate system transform (+ subtle hit screen shake).
+    const shakeX = sceneState.shakeOffset?.x ?? 0;
+    const shakeY = sceneState.shakeOffset?.y ?? 0;
     ctx.save();
-    ctx.translate(this.offsetX, this.offsetY);
+    ctx.translate(this.offsetX + shakeX * this.scale, this.offsetY + shakeY * this.scale);
     ctx.scale(this.scale, this.scale);
 
     ctx.beginPath();
@@ -98,7 +100,9 @@ export class Renderer {
     this.drawParticles(sceneState.checkpointEffects?.particles);
     this.drawParticles(sceneState.hazardParticles);
     this.drawPlayer(sceneState.player, sceneState.arenaTime, sceneState.platforms);
-    this.drawCheckpointEffects(sceneState.checkpointEffects);
+    this.drawShockwaves(sceneState.checkpointEffects?.shockwaves);
+    this.drawShockwaves(sceneState.hazardShockwaves);
+    this.drawFloatingTexts(sceneState.checkpointEffects?.floatingTexts);
 
     ctx.restore();
   }
@@ -166,14 +170,26 @@ export class Renderer {
       ctx.globalAlpha = star.alpha * twinkle;
       ctx.fillStyle = star.color;
 
+      // Soft neon halo + motion streak on brighter foreground stars
+      if (star.speed > 50) {
+        ctx.save();
+        ctx.globalAlpha = star.alpha * twinkle * 0.25;
+        ctx.beginPath();
+        ctx.arc(star.x, star.y, star.radius * 2.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.fillRect(
+          star.x,
+          star.y - star.radius * 0.4,
+          star.radius * 5.2,
+          star.radius * 0.8
+        );
+      }
+
       ctx.beginPath();
       ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
       ctx.fill();
-
-      // Subtle motion streak on faster foreground stars
-      if (star.speed > 50) {
-        ctx.fillRect(star.x, star.y - star.radius * 0.4, star.radius * 4.5, star.radius * 0.8);
-      }
     }
     ctx.globalAlpha = 1;
   }
@@ -478,6 +494,16 @@ export class Renderer {
         ctx.lineTo(x + width * 0.5 + 14, cy + 8);
         ctx.stroke();
       }
+
+      // Rising victory portal motes
+      ctx.fillStyle = `rgba(232, 251, 255, ${0.65 * pulse})`;
+      for (let i = 0; i < 5; i += 1) {
+        const mx = x + 16 + ((i * 17) % (width - 32));
+        const my = y + height - 10 - (((arenaTime * 75 + i * 26) % (height - 34)));
+        ctx.beginPath();
+        ctx.arc(mx, my, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     // Left and right glowing gate pillars
@@ -537,6 +563,12 @@ export class Renderer {
       ctx.translate(cp.x, cp.y);
 
       if (cp.collected) {
+        const popScale =
+          cp.collectProgress < 1
+            ? 1 + Math.sin(cp.collectProgress * Math.PI) * 0.22
+            : 1;
+        ctx.scale(popScale, popScale);
+
         // Collected state: muted emerald ring with checkmark
         ctx.strokeStyle = 'rgba(57, 255, 20, 0.28)';
         ctx.lineWidth = 3;
@@ -725,52 +757,58 @@ export class Renderer {
   }
 
   /**
-   * Draw expanding shockwaves and floating score text after checkpoint collection.
-   * @param {{ shockwaves?: Array<object>, floatingTexts?: Array<object> }} effects
+   * Draw expanding neon shockwaves (shared by checkpoints and hazard collisions).
+   * @param {Array<object> | undefined} shockwaves
    */
-  drawCheckpointEffects(effects) {
-    if (!effects) {
+  drawShockwaves(shockwaves) {
+    if (!shockwaves || shockwaves.length === 0) {
       return;
     }
 
     const { ctx } = this;
+    for (const wave of shockwaves) {
+      const progress = Math.min(1, wave.life / wave.maxLife);
+      const radius =
+        wave.startRadius + (wave.endRadius - wave.startRadius) * progress;
+      const alpha = Math.max(0, 1 - progress);
 
-    if (effects.shockwaves) {
-      for (const wave of effects.shockwaves) {
-        const progress = Math.min(1, wave.life / wave.maxLife);
-        const radius =
-          wave.startRadius + (wave.endRadius - wave.startRadius) * progress;
-        const alpha = Math.max(0, 1 - progress);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = wave.color;
+      ctx.lineWidth = Math.max(1, 5 * (1 - progress));
+      ctx.shadowColor = wave.color;
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.arc(wave.x, wave.y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
 
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.strokeStyle = wave.color;
-        ctx.lineWidth = Math.max(1, 5 * (1 - progress));
-        ctx.shadowColor = wave.color;
-        ctx.shadowBlur = 16;
-        ctx.beginPath();
-        ctx.arc(wave.x, wave.y, radius, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
+  /**
+   * Draw floating score popup text.
+   * @param {Array<object> | undefined} floatingTexts
+   */
+  drawFloatingTexts(floatingTexts) {
+    if (!floatingTexts || floatingTexts.length === 0) {
+      return;
     }
 
-    if (effects.floatingTexts) {
-      for (const ft of effects.floatingTexts) {
-        const progress = Math.min(1, ft.life / ft.maxLife);
-        const alpha = Math.max(0, 1 - progress);
+    const { ctx } = this;
+    for (const ft of floatingTexts) {
+      const progress = Math.min(1, ft.life / ft.maxLife);
+      const alpha = Math.max(0, 1 - progress);
 
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.font = '800 20px "Cascadia Code", Consolas, monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = ft.color;
-        ctx.shadowColor = ft.color;
-        ctx.shadowBlur = 12;
-        ctx.fillText(ft.text, ft.x, ft.y);
-        ctx.restore();
-      }
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = '800 20px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = ft.color;
+      ctx.shadowColor = ft.color;
+      ctx.shadowBlur = 12;
+      ctx.fillText(ft.text, ft.x, ft.y);
+      ctx.restore();
     }
   }
 

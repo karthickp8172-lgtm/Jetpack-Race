@@ -19,6 +19,10 @@ const START_PLATFORM = Object.freeze({
 export const LEVEL_1 = Object.freeze({
   id: 1,
   name: 'LEVEL 1: TUTORIAL RACE',
+  shortTitle: 'LEVEL 1: TUTORIAL',
+  difficulty: 'EASY',
+  description:
+    'Learn jetpack thrust, momentum, and fuel pacing across 5 open neon rings.',
   startPosition: Object.freeze({
     x: START_PLATFORM.x + START_PLATFORM.width * 0.5,
     y: START_PLATFORM.y - PLAYER_CONFIG.HEIGHT * 0.5,

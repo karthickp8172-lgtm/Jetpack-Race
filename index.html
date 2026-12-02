@@ -51,6 +51,14 @@
 
         <div class="hud-right">
           <button
+            id="btn-hud-sound"
+            class="btn btn-ghost btn-sound"
+            type="button"
+            aria-label="Toggle Sound"
+          >
+            SOUND: ON
+          </button>
+          <button
             id="btn-pause"
             class="btn btn-ghost"
             type="button"
@@ -101,53 +109,123 @@
         aria-labelledby="game-title"
       >
         <div class="panel start-panel">
-          <p class="eyebrow">NEON AERIAL CIRCUIT</p>
+          <div class="menu-topbar">
+            <p class="eyebrow">NEON AERIAL CIRCUIT</p>
+            <button
+              id="btn-sound-toggle"
+              class="btn btn-ghost btn-sound"
+              type="button"
+              aria-label="Toggle Sound"
+            >
+              SOUND: ON
+            </button>
+          </div>
+
           <h1 id="game-title" class="hero-title">JETPACK RACE</h1>
-          <p class="subtitle">
-            Master orbital flight across Tutorial and Hazard circuits while managing your thruster fuel.
-          </p>
 
-          <div id="loading-block" class="loading-block">
-            <div class="loading-header">
-              <span id="loading-status">INITIALIZING ARENA SYSTEMS...</span>
-              <span id="loading-percent">0%</span>
+          <!-- Main Menu View -->
+          <div id="menu-main-view" class="menu-view">
+            <p class="subtitle">
+              Master orbital flight across neon circuits while balancing thrust and fuel.
+            </p>
+
+            <div class="selected-circuit-pill">
+              <span class="circuit-label">ACTIVE CIRCUIT</span>
+              <span id="menu-selected-level-badge" class="circuit-value">
+                LEVEL 1: TUTORIAL • EASY
+              </span>
             </div>
-            <div class="loading-track">
-              <div id="loading-bar" class="loading-fill"></div>
+
+            <div id="loading-block" class="loading-block">
+              <div class="loading-header">
+                <span id="loading-status">INITIALIZING ARENA SYSTEMS...</span>
+                <span id="loading-percent">0%</span>
+              </div>
+              <div class="loading-track">
+                <div id="loading-bar" class="loading-fill"></div>
+              </div>
+            </div>
+
+            <div class="controls-preview">
+              <div class="control-chip">
+                <kbd>SPACE</kbd>
+                <span>Jetpack Thrust</span>
+              </div>
+              <div class="control-chip">
+                <kbd>A / D</kbd> / <kbd>◀ / ▶</kbd>
+                <span>Horizontal Flight</span>
+              </div>
+              <div class="control-chip">
+                <kbd>W</kbd> / <kbd>▲</kbd>
+                <span>Boost Assist</span>
+              </div>
+              <div class="control-chip">
+                <kbd>P</kbd> / <kbd>ESC</kbd>
+                <span>Pause</span>
+              </div>
+            </div>
+
+            <div class="button-row">
+              <button id="btn-start" class="btn btn-primary" type="button" disabled>
+                LOADING...
+              </button>
+              <button id="btn-open-levels" class="btn btn-ghost" type="button">
+                LEVEL SELECTION
+              </button>
             </div>
           </div>
 
-          <div class="controls-preview">
-            <div class="control-chip">
-              <kbd>SPACE</kbd>
-              <span>Jetpack Thrust</span>
+          <!-- Level Selection View -->
+          <div id="menu-levels-view" class="menu-view hidden" aria-hidden="true">
+            <p class="subtitle">
+              Choose your orbital circuit. Each course updates the live arena preview.
+            </p>
+
+            <div class="level-cards" role="group" aria-label="Level Selection">
+              <button
+                id="btn-select-level-1"
+                class="level-card is-active"
+                type="button"
+              >
+                <div class="level-card-header">
+                  <span class="level-card-title">LEVEL 1</span>
+                  <span id="level-1-difficulty" class="difficulty-pill is-easy">EASY</span>
+                </div>
+                <div class="level-card-name">TUTORIAL RACE</div>
+                <p id="level-1-desc" class="level-card-desc">
+                  Learn jetpack thrust, momentum, and fuel pacing across 5 open neon rings.
+                </p>
+                <span class="level-card-meta">5 CHECKPOINTS • SAFE PADS</span>
+              </button>
+
+              <button
+                id="btn-select-level-2"
+                class="level-card"
+                type="button"
+              >
+                <div class="level-card-header">
+                  <span class="level-card-title">LEVEL 2</span>
+                  <span id="level-2-difficulty" class="difficulty-pill is-challenging">
+                    CHALLENGING
+                  </span>
+                </div>
+                <div class="level-card-name">HAZARD RACE</div>
+                <p id="level-2-desc" class="level-card-desc">
+                  Thread 7 tighter checkpoints while dodging moving drones and plasma barriers.
+                </p>
+                <span class="level-card-meta">7 CHECKPOINTS • MOVING HAZARDS</span>
+              </button>
             </div>
-            <div class="control-chip">
-              <kbd>A / D</kbd> / <kbd>◀ / ▶</kbd>
-              <span>Horizontal Flight</span>
-            </div>
-            <div class="control-chip">
-              <kbd>W</kbd> / <kbd>▲</kbd>
-              <span>Boost Assist</span>
-            </div>
-            <div class="control-chip">
-              <kbd>P</kbd> / <kbd>ESC</kbd>
-              <span>Pause</span>
+
+            <div class="button-row">
+              <button id="btn-play-selected" class="btn btn-primary" type="button" disabled>
+                PLAY SELECTED
+              </button>
+              <button id="btn-close-levels" class="btn btn-ghost" type="button">
+                BACK
+              </button>
             </div>
           </div>
-
-          <div id="level-select-row" class="level-select-row" role="group" aria-label="Select Level">
-            <button id="btn-select-level-1" class="btn btn-level is-active" type="button">
-              LEVEL 1: TUTORIAL
-            </button>
-            <button id="btn-select-level-2" class="btn btn-level" type="button">
-              LEVEL 2: HAZARDS
-            </button>
-          </div>
-
-          <button id="btn-start" class="btn btn-primary" type="button" disabled>
-            LOADING...
-          </button>
         </div>
       </section>
 

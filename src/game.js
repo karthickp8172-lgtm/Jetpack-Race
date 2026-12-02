@@ -6,6 +6,7 @@ import {
   HAZARD_CONFIG,
   STARFIELD_LAYERS,
 } from './config.js';
+import { SoundManager } from './audio.js';
 import { CheckpointManager } from './checkpoints.js';
 import { HazardManager } from './hazards.js';
 import { InputManager } from './input.js';
@@ -21,10 +22,10 @@ const LEVELS = Object.freeze({
 });
 
 /**
- * Core Game controller for JETPACK RACE (Phase 07).
+ * Core Game controller for JETPACK RACE (Phase 08).
  * Orchestrates a single requestAnimationFrame loop, delta-time updates,
- * reliable Main Menu / Playing / Paused / Level Completed / Game Over state machine,
- * Level 1 & Level 2 transitions, hazards, checkpoints/scoring, fuel, and rendering.
+ * Main Menu / Playing / Paused / Level Completed / Game Over state machine,
+ * Web Audio sound effects, screen shake, hazards, checkpoints, fuel, and rendering.
  */
 export class Game {
   /**
@@ -34,6 +35,7 @@ export class Game {
     this.level = LEVEL_1;
     this.renderer = new Renderer(canvas);
     this.input = new InputManager();
+    this.sound = new SoundManager();
     this.player = new Player();
     this.checkpoints = new CheckpointManager(this.level.checkpoints);
     this.hazards = new HazardManager(this.level.hazards ?? []);
@@ -47,6 +49,9 @@ export class Game {
     this.notificationTimer = 0;
     this.finishWarningCooldown = 0;
     this.strandedTimer = 0;
+    this.shakeTimer = 0;
+    this.shakeDuration = 0.24;
+    this.shakeIntensity = 7;
     this.stars = this.createStarfield();
 
     this.rafId = null;
@@ -65,9 +70,12 @@ export class Game {
     this.startNextLevel = this.startNextLevel.bind(this);
     this.dismissTutorial = this.dismissTutorial.bind(this);
     this.togglePause = this.togglePause.bind(this);
+    this.toggleSound = this.toggleSound.bind(this);
 
     this.player.reset(this.level.startPosition);
     this.bindEvents();
+    this.ui.setLevelMetadata(LEVEL_1, LEVEL_2);
+    this.ui.setSoundEnabled(this.sound.isEnabled());
     this.applyLevelUI();
     this.ui.setLoadingProgress(0);
     this.ui.showStartScreen();
@@ -118,20 +126,30 @@ export class Game {
 
     this.unsubscribePauseKey = this.input.onPauseToggle(this.togglePause);
     this.ui.onStart(this.startGame);
-    this.ui.onPause(this.pauseGame);
+    this.ui.onPause(() => this.pauseGame(true));
     this.ui.onResume(this.resumeGame);
     this.ui.onRestart(this.restartLevel);
     this.ui.onMainMenu(this.goToMainMenu);
     this.ui.onDismissTutorial(this.dismissTutorial);
     this.ui.onSelectLevel(this.selectLevel);
     this.ui.onNextLevel(this.startNextLevel);
+    this.ui.onSoundToggle(this.toggleSound);
+    this.ui.onLevelMenuToggle(
+      () => this.sound.playButtonClick(),
+      () => this.sound.playButtonClick()
+    );
+  }
+
+  toggleSound() {
+    const enabled = this.sound.toggle();
+    this.ui.setSoundEnabled(enabled);
+    if (enabled) {
+      this.sound.playButtonClick();
+    }
   }
 
   applyLevelUI() {
-    this.ui.setActiveLevelUI(
-      this.level.id,
-      this.level.hudPhaseLabel ?? this.level.name
-    );
+    this.ui.setActiveLevelUI(this.level);
     this.ui.setTutorialInstructions(this.level.tutorialInstructions ?? []);
   }
 
@@ -139,12 +157,15 @@ export class Game {
    * Switch active level configuration and preview arena on the start screen.
    * @param {number} levelId
    */
-  selectLevel(levelId) {
+  selectLevel(levelId, silent = false) {
     const nextLevel = LEVELS[levelId];
     if (!nextLevel) {
       return;
     }
 
+    if (!silent) {
+      this.sound.playButtonClick();
+    }
     this.level = nextLevel;
     this.resetLevelEntities();
     this.applyLevelUI();
@@ -153,12 +174,14 @@ export class Game {
 
   startNextLevel() {
     if (this.level.id === 1) {
-      this.selectLevel(2);
+      this.sound.playButtonClick();
+      this.selectLevel(2, true);
       this.resetRunState();
     }
   }
 
   dismissTutorial() {
+    this.sound.playButtonClick();
     this.ui.hideTutorial();
   }
 
@@ -198,6 +221,8 @@ export class Game {
     this.notificationTimer = 0;
     this.finishWarningCooldown = 0;
     this.strandedTimer = 0;
+    this.shakeTimer = 0;
+    this.sound.setThrustActive(false);
   }
 
   resetRunState() {
@@ -230,6 +255,7 @@ export class Game {
       return;
     }
 
+    this.sound.playButtonClick();
     this.resetRunState();
   }
 
@@ -243,6 +269,7 @@ export class Game {
       return;
     }
 
+    this.sound.playButtonClick();
     this.resetRunState();
   }
 
@@ -251,6 +278,7 @@ export class Game {
       return;
     }
 
+    this.sound.playButtonClick();
     this.resetLevelEntities();
     this.state = GAME_STATES.MAIN_MENU;
     this.lastTimestamp = performance.now();
@@ -260,11 +288,15 @@ export class Game {
     this.ui.showStartScreen();
   }
 
-  pauseGame() {
+  pauseGame(fromClick = false) {
     if (this.state !== GAME_STATES.PLAYING) {
       return;
     }
 
+    if (fromClick) {
+      this.sound.playButtonClick();
+    }
+    this.sound.setThrustActive(false);
     this.state = GAME_STATES.PAUSED;
     this.ui.showPauseScreen();
   }
@@ -274,6 +306,7 @@ export class Game {
       return;
     }
 
+    this.sound.playButtonClick();
     this.state = GAME_STATES.PLAYING;
     this.lastTimestamp = performance.now();
     this.ui.hidePauseScreen();
@@ -342,6 +375,9 @@ export class Game {
     this.checkFinishLine(dt);
     this.checkGameOver(dt);
     this.updateNotification(dt);
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+    }
   }
 
   /**
@@ -372,6 +408,7 @@ export class Game {
       : { thrust: false, up: false, horizontal: 0 };
 
     this.player.update(dt, activeInput, isPlaying, this.level.platforms);
+    this.sound.setThrustActive(isPlaying && this.player.isThrusting);
     if (isPlaying) {
       this.syncFuelHud();
     }
@@ -404,6 +441,7 @@ export class Game {
     }
 
     this.score += pointsEarned;
+    this.sound.playCheckpoint();
     this.syncHud();
 
     const message =
@@ -442,6 +480,8 @@ export class Game {
       HAZARD_CONFIG
     );
     this.hazards.spawnHitEffect(this.player.position.x, this.player.position.y);
+    this.sound.playHazardHit();
+    this.shakeTimer = this.shakeDuration;
     this.syncHud();
 
     this.ui.triggerHazardFlash();
@@ -516,6 +556,9 @@ export class Game {
     this.player.velocity.x = 0;
     this.player.velocity.y = 0;
     this.player.isThrusting = false;
+    this.shakeTimer = 0;
+    this.sound.setThrustActive(false);
+    this.sound.playGameOver();
 
     this.ui.hideNotification();
     this.ui.hideTutorial();
@@ -533,6 +576,9 @@ export class Game {
     this.player.velocity.x = 0;
     this.player.velocity.y = 0;
     this.player.isThrusting = false;
+    this.shakeTimer = 0;
+    this.sound.setThrustActive(false);
+    this.sound.playLevelComplete();
 
     this.ui.hideNotification();
     this.ui.hideTutorial();
@@ -570,10 +616,20 @@ export class Game {
    * Separated render phase.
    */
   render() {
+    let shakeOffset = null;
+    if (this.shakeTimer > 0 && this.state === GAME_STATES.PLAYING) {
+      const strength = (this.shakeTimer / this.shakeDuration) * this.shakeIntensity;
+      shakeOffset = {
+        x: (Math.random() * 2 - 1) * strength,
+        y: (Math.random() * 2 - 1) * strength,
+      };
+    }
+
     this.renderer.render({
       stars: this.stars,
       arenaTime: this.arenaTime,
       gridOffset: this.gridOffset,
+      shakeOffset,
       theme: this.level.theme ?? null,
       platforms: this.level.platforms,
       finishLine: this.level.finishLine,
@@ -582,6 +638,7 @@ export class Game {
       checkpoints: this.checkpoints.checkpoints,
       hazards: this.hazards.hazards,
       hazardParticles: this.hazards.particles,
+      hazardShockwaves: this.hazards.shockwaves,
       checkpointEffects: {
         shockwaves: this.checkpoints.shockwaves,
         particles: this.checkpoints.particles,
@@ -598,5 +655,6 @@ export class Game {
       this.unsubscribePauseKey();
     }
     this.input.destroy();
+    this.sound.destroy();
   }
 }

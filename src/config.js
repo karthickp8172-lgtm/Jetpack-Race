@@ -1,5 +1,5 @@
 /**
- * Central configuration and constants for JETPACK RACE (Phase 07).
+ * Central configuration and constants for JETPACK RACE (Phase 08).
  */
 
 export const GAME_CONFIG = Object.freeze({
@@ -134,4 +134,9 @@ export const HAZARD_CONFIG = Object.freeze({
   knockbackY: 165,
   hitboxInset: 4,
   notificationDuration: 1.4,
+});
+
+export const AUDIO_CONFIG = Object.freeze({
+  defaultEnabled: true,
+  masterVolume: 0.35,
 });

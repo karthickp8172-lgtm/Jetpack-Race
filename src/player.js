@@ -360,7 +360,7 @@ export class Player {
   emitParticles(dt) {
     // Exhaust particles when thrust is active
     if (this.isThrusting) {
-      this.exhaustAccumulator += dt * 75;
+      this.exhaustAccumulator += dt * 95;
       while (this.exhaustAccumulator >= 1) {
         this.exhaustAccumulator -= 1;
         this.spawnExhaustParticle();
@@ -397,18 +397,23 @@ export class Player {
     const worldX = this.position.x + localX * cos - localY * sin;
     const worldY = this.position.y + localX * sin + localY * cos;
 
-    const spread = (Math.random() - 0.5) * 90;
-    const exhaustSpeed = 190 + Math.random() * 140;
-    const palette = [COLORS.THRUST_ORANGE, COLORS.NEON_AMBER, COLORS.THRUST_BLUE];
+    const spread = (Math.random() - 0.5) * 110;
+    const exhaustSpeed = 200 + Math.random() * 155;
+    const palette = [
+      COLORS.THRUST_CORE,
+      COLORS.THRUST_ORANGE,
+      COLORS.NEON_AMBER,
+      COLORS.THRUST_BLUE,
+    ];
 
     this.particles.push({
-      x: worldX + (Math.random() - 0.5) * 6,
+      x: worldX + (Math.random() - 0.5) * 7,
       y: worldY,
       vx: this.velocity.x * 0.25 - sin * exhaustSpeed + spread,
-      vy: Math.max(80, cos * exhaustSpeed + this.velocity.y * 0.2),
-      radius: 2.4 + Math.random() * 2.8,
+      vy: Math.max(90, cos * exhaustSpeed + this.velocity.y * 0.2),
+      radius: 2.0 + Math.random() * 3.1,
       life: 0,
-      maxLife: 0.22 + Math.random() * 0.18,
+      maxLife: 0.24 + Math.random() * 0.2,
       color: palette[Math.floor(Math.random() * palette.length)],
       kind: 'exhaust',
     });
