@@ -944,17 +944,39 @@ export class Renderer {
       ctx.restore();
     }
 
-    // Subtle thrust glow halo behind jetpack nozzle when thrusting
-    if (player.isThrusting) {
-      const thrustHalo = ctx.createRadialGradient(-14, 30, 2, -14, 32, 42);
-      thrustHalo.addColorStop(0, 'rgba(0, 183, 255, 0.55)');
-      thrustHalo.addColorStop(0.45, 'rgba(255, 123, 0, 0.32)');
-      thrustHalo.addColorStop(1, 'rgba(255, 123, 0, 0)');
-      ctx.fillStyle = thrustHalo;
+    // Subtle character glow & thruster halo while jetpack thrust is active
+    const thrustGlow = player.thrustBlend ?? (player.isThrusting ? 1 : 0);
+    if (thrustGlow > 0.02) {
+      ctx.save();
+      ctx.globalAlpha *= thrustGlow;
+      ctx.fillStyle = 'rgba(0, 245, 255, 0.12)';
       ctx.beginPath();
-      ctx.arc(-14, 32, 42, 0, Math.PI * 2);
+      ctx.ellipse(0, -2, 30, 40, 0, 0, Math.PI * 2);
       ctx.fill();
+
+      ctx.fillStyle = 'rgba(0, 183, 255, 0.22)';
+      ctx.beginPath();
+      ctx.arc(-14, 30, 34, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255, 123, 0, 0.2)';
+      ctx.beginPath();
+      ctx.arc(-14, 32, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
+
+    // Back leg (layered behind torso for smooth running/flying/falling depth)
+    ctx.save();
+    ctx.translate(-3, 16);
+    ctx.rotate(player.backLegAngle ?? player.legAngle);
+    ctx.fillStyle = '#121b3a';
+    ctx.strokeStyle = 'rgba(0, 245, 255, 0.68)';
+    ctx.lineWidth = 1.4;
+    this.drawRoundedRect(-5, 0, 9, 19, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
 
     // Jetpack unit behind torso
     ctx.fillStyle = '#1d2b57';
@@ -979,35 +1001,41 @@ export class Renderer {
 
     // Animated blue/orange jet flames (shown ONLY when thrust is active)
     if (player.isThrusting) {
-      const flicker = Math.sin(arenaTime * 48) * 5 + Math.cos(arenaTime * 73) * 3;
-      const outerLen = 30 + flicker;
-      const midLen = 22 + flicker * 0.75;
-      const coreLen = 13 + flicker * 0.45;
+      const igniteScale = 0.55 + 0.45 * thrustGlow;
+      const flutterA = Math.sin(arenaTime * 48) * 5 + Math.cos(arenaTime * 73) * 3;
+      const flutterB = Math.sin(arenaTime * 61 + 1.1) * 2.5;
+      const swayX = Math.sin(arenaTime * 38) * 2.2;
+      const outerLen = (32 + flutterA) * igniteScale;
+      const midLen = (23 + flutterA * 0.72) * igniteScale;
+      const coreLen = (14 + flutterA * 0.45) * igniteScale;
       const nozzleY = 27 + player.breathingOffset;
 
-      // Outer orange flame
-      const orangeGrad = ctx.createLinearGradient(-14, nozzleY, -14, nozzleY + outerLen);
-      orangeGrad.addColorStop(0, COLORS.THRUST_ORANGE);
-      orangeGrad.addColorStop(0.55, 'rgba(255, 123, 0, 0.8)');
-      orangeGrad.addColorStop(1, 'rgba(255, 123, 0, 0)');
-      ctx.fillStyle = orangeGrad;
+      // Outer orange flame plume + subtle side wisps
+      ctx.fillStyle = 'rgba(255, 123, 0, 0.78)';
       ctx.beginPath();
-      ctx.moveTo(-21, nozzleY);
-      ctx.lineTo(-7, nozzleY);
-      ctx.lineTo(-14, nozzleY + outerLen);
+      ctx.moveTo(-22, nozzleY);
+      ctx.lineTo(-6, nozzleY);
+      ctx.lineTo(-10 + swayX * 0.5, nozzleY + outerLen * 0.55);
+      ctx.lineTo(-14 + swayX, nozzleY + outerLen);
+      ctx.lineTo(-18 + swayX * 0.5, nozzleY + outerLen * 0.55);
       ctx.closePath();
       ctx.fill();
 
-      // Middle electric blue flame
-      const blueGrad = ctx.createLinearGradient(-14, nozzleY, -14, nozzleY + midLen);
-      blueGrad.addColorStop(0, COLORS.THRUST_CORE);
-      blueGrad.addColorStop(0.45, COLORS.THRUST_BLUE);
-      blueGrad.addColorStop(1, 'rgba(0, 183, 255, 0)');
-      ctx.fillStyle = blueGrad;
+      // Warm amber transition layer
+      ctx.fillStyle = 'rgba(255, 190, 11, 0.85)';
+      ctx.beginPath();
+      ctx.moveTo(-20, nozzleY);
+      ctx.lineTo(-8, nozzleY);
+      ctx.lineTo(-14 + swayX * 0.7, nozzleY + (outerLen * 0.82 + flutterB));
+      ctx.closePath();
+      ctx.fill();
+
+      // Middle electric blue flame cone
+      ctx.fillStyle = 'rgba(0, 183, 255, 0.92)';
       ctx.beginPath();
       ctx.moveTo(-18.5, nozzleY);
       ctx.lineTo(-9.5, nozzleY);
-      ctx.lineTo(-14, nozzleY + midLen);
+      ctx.lineTo(-14 + swayX * 0.45, nozzleY + midLen);
       ctx.closePath();
       ctx.fill();
 
@@ -1016,29 +1044,27 @@ export class Renderer {
       ctx.beginPath();
       ctx.moveTo(-16.5, nozzleY);
       ctx.lineTo(-11.5, nozzleY);
-      ctx.lineTo(-14, nozzleY + coreLen);
+      ctx.lineTo(-14 + swayX * 0.2, nozzleY + coreLen);
       ctx.closePath();
       ctx.fill();
     }
 
-    // Legs / racing boots (rotate slightly during flying animation)
+    // Front leg / racing boot
     ctx.save();
-    ctx.translate(0, 16);
+    ctx.translate(6, 16);
     ctx.rotate(player.legAngle);
     ctx.fillStyle = '#18244a';
     ctx.strokeStyle = COLORS.NEON_CYAN;
     ctx.lineWidth = 1.6;
-    this.drawRoundedRect(-9, 0, 9, 19, 3);
-    ctx.fill();
-    ctx.stroke();
-    this.drawRoundedRect(3, 0, 9, 19, 3);
+    this.drawRoundedRect(-4, 0, 9, 19, 3);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
 
     // Aerodynamic torso suit
     ctx.fillStyle = '#253872';
-    ctx.strokeStyle = COLORS.NEON_CYAN;
+    ctx.strokeStyle =
+      thrustGlow > 0.35 ? 'rgba(130, 252, 255, 0.95)' : COLORS.NEON_CYAN;
     ctx.lineWidth = 2;
     this.drawRoundedRect(-10, -13 + player.breathingOffset, 24, 30, 8);
     ctx.fill();
@@ -1065,14 +1091,14 @@ export class Renderer {
 
     ctx.fillStyle = COLORS.NEON_CYAN;
     ctx.shadowColor = COLORS.NEON_CYAN;
-    ctx.shadowBlur = 10;
+    ctx.shadowBlur = 10 + 4 * thrustGlow;
     ctx.fillRect(4, -24 + player.breathingOffset, 9, 3);
     ctx.restore();
 
-    // Forward arm (slight lift when flying)
+    // Forward arm (smoothly articulates across idle, flying, and falling)
     ctx.save();
     ctx.translate(2, -7 + player.breathingOffset);
-    ctx.rotate(player.animationState === 'flying' ? -0.18 : 0);
+    ctx.rotate(player.armAngle ?? (player.animationState === 'flying' ? -0.18 : 0));
     ctx.fillStyle = '#324a94';
     ctx.strokeStyle = COLORS.NEON_CYAN;
     ctx.lineWidth = 1.5;

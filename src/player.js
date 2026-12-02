@@ -27,6 +27,13 @@ const EXHAUST_PALETTE = Object.freeze([
 ]);
 
 /**
+ * Frame-rate-independent exponential smoothing helper.
+ */
+function damp(current, target, rate, dt) {
+  return current + (target - current) * (1 - Math.exp(-rate * dt));
+}
+
+/**
  * Player entity for JETPACK RACE (Phase 02).
  * Implements delta-time flight physics, arena/platform boundary collisions,
  * reusable AABB collision properties, idle/flying animations, and thruster particles.
@@ -79,6 +86,10 @@ export class Player {
     this.breathingOffset = 0;
     this.tiltAngle = 0;
     this.legAngle = 0;
+    this.backLegAngle = 0;
+    this.armAngle = 0;
+    this.thrustBlend = 0;
+    this.fallBlend = 0;
     this.animationState = 'idle';
 
     this.isThrusting = false;
@@ -110,6 +121,10 @@ export class Player {
     this.breathingOffset = 0;
     this.tiltAngle = 0;
     this.legAngle = 0;
+    this.backLegAngle = 0;
+    this.armAngle = 0;
+    this.thrustBlend = 0;
+    this.fallBlend = 0;
     this.animationState = 'idle';
 
     this.isThrusting = false;
@@ -184,9 +199,19 @@ export class Player {
       this.hoverOffset =
         Math.sin(this.animTime * PLAYER_CONFIG.IDLE_BOB_SPEED) *
         PLAYER_CONFIG.IDLE_BOB_AMPLITUDE;
-      this.breathingOffset = 0;
-      this.tiltAngle = 0;
-      this.legAngle = 0;
+      this.breathingOffset =
+        Math.sin(this.animTime * PLAYER_CONFIG.IDLE_BOB_SPEED + 0.7) * 1.3;
+      this.tiltAngle = damp(this.tiltAngle, 0, 10, dt);
+      this.legAngle = damp(this.legAngle, 0, 10, dt);
+      this.backLegAngle = damp(this.backLegAngle, 0, 10, dt);
+      this.armAngle = damp(
+        this.armAngle,
+        Math.sin(this.animTime * 2.2) * 0.04,
+        10,
+        dt
+      );
+      this.thrustBlend = damp(this.thrustBlend, 0, 14, dt);
+      this.fallBlend = damp(this.fallBlend, 0, 10, dt);
       return;
     }
 
@@ -356,25 +381,69 @@ export class Player {
   updateAnimation(dt) {
     const isMovingHorizontally = Math.abs(this.velocity.x) > 18;
     const isIdle = this.isGrounded && !this.isThrusting && !isMovingHorizontally;
-    this.animationState = isIdle ? 'idle' : 'flying';
+    const isFalling =
+      !this.isGrounded && !this.isThrusting && this.velocity.y > 35;
 
-    // Breathing animation while idle on platform/floor
-    const targetBreathing = isIdle
-      ? Math.sin(this.animTime * PLAYER_CONFIG.IDLE_BOB_SPEED) * 1.8
+    if (isIdle) {
+      this.animationState = 'idle';
+    } else if (isFalling) {
+      this.animationState = 'falling';
+    } else {
+      this.animationState = 'flying';
+    }
+
+    // Smooth visual-only idle float (stays above platform surface, never alters hitbox)
+    const targetHover = isIdle
+      ? (Math.sin(this.animTime * PLAYER_CONFIG.IDLE_BOB_SPEED) - 1) * 2.2
       : 0;
-    this.breathingOffset +=
-      (targetBreathing - this.breathingOffset) * Math.min(1, dt * 12);
+    this.hoverOffset = damp(this.hoverOffset, targetHover, 9, dt);
 
-    // Tilt character smoothly according to horizontal velocity
+    // Subtle chest/helmet breathing while idle, or slight aerodynamic bob in flight
+    const targetBreathing = isIdle
+      ? Math.sin(this.animTime * 2.4 + 0.6) * 1.4
+      : this.isThrusting
+        ? Math.sin(this.animTime * 16) * 0.6
+        : 0;
+    this.breathingOffset = damp(this.breathingOffset, targetBreathing, 12, dt);
+
+    // Smooth thrust & falling blend factors for visual transitions
+    this.thrustBlend = damp(this.thrustBlend, this.isThrusting ? 1 : 0, 14, dt);
+    this.fallBlend = damp(this.fallBlend, isFalling ? 1 : 0, 10, dt);
+
+    // Smooth body tilt: leans forward when moving right, backward when moving left
     const speedRatio = this.velocity.x / PLAYER_PHYSICS.maximumSpeed;
-    const targetTilt = speedRatio * PLAYER_CONFIG.MAX_TILT_ANGLE;
-    this.tiltAngle += (targetTilt - this.tiltAngle) * Math.min(1, dt * 12);
-
-    // Subtle leg trail angle during flight
-    const targetLegAngle = this.isGrounded
+    const verticalPitch = this.isGrounded
       ? 0
-      : Math.max(-0.35, Math.min(0.35, -speedRatio * 0.25 + (this.isThrusting ? 0.14 : -0.08)));
-    this.legAngle += (targetLegAngle - this.legAngle) * Math.min(1, dt * 10);
+      : (this.isThrusting ? 0.03 : isFalling ? -0.05 : 0) *
+        (this.velocity.x >= 0 ? 1 : -1);
+    const targetTilt = speedRatio * PLAYER_CONFIG.MAX_TILT_ANGLE + verticalPitch;
+    this.tiltAngle = damp(this.tiltAngle, targetTilt, 11, dt);
+
+    // Articulated leg stride angles for idle, flying, and falling states
+    let targetFrontLeg = 0;
+    let targetBackLeg = 0;
+    let targetArm = Math.sin(this.animTime * 2.2) * 0.04;
+
+    if (this.animationState === 'flying') {
+      const flightSwing = -speedRatio * 0.22;
+      targetFrontLeg = flightSwing + (this.isThrusting ? 0.14 : 0.06);
+      targetBackLeg = flightSwing + (this.isThrusting ? 0.34 : 0.2);
+      targetArm = -0.22 - Math.abs(speedRatio) * 0.1 + Math.sin(this.animTime * 9) * 0.03;
+    } else if (this.animationState === 'falling') {
+      const fallWave = Math.sin(this.animTime * 7.5) * 0.08;
+      targetFrontLeg = -0.22 + fallWave;
+      targetBackLeg = 0.18 - fallWave;
+      targetArm = -0.48 + Math.sin(this.animTime * 8) * 0.06;
+    } else if (isMovingHorizontally) {
+      const stride = Math.sin(this.animTime * 12) * Math.min(1, Math.abs(speedRatio)) * 0.25;
+      targetFrontLeg = stride;
+      targetBackLeg = -stride;
+      targetArm = -stride * 0.4;
+    }
+
+    this.legAngle = damp(this.legAngle, targetFrontLeg, 11, dt);
+    this.backLegAngle = damp(this.backLegAngle, targetBackLeg, 11, dt);
+    this.armAngle = damp(this.armAngle, targetArm, 11, dt);
   }
 
   emitParticles(dt) {
