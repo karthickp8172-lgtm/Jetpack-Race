@@ -6,24 +6,26 @@ import {
 } from './config.js';
 import { CheckpointManager } from './checkpoints.js';
 import { InputManager } from './input.js';
+import { LEVEL_1 } from './level1.js';
 import { Player } from './player.js';
 import { Renderer } from './renderer.js';
 import { UIManager } from './ui.js';
 
 /**
- * Core Game controller for JETPACK RACE (Phase 04).
+ * Core Game controller for JETPACK RACE (Phase 05).
  * Orchestrates a single requestAnimationFrame loop, delta-time updates,
- * state transitions (loading, start, running, paused), fuel/HUD sync, checkpoints/scoring, and rendering.
+ * state transitions (loading, start, running, paused, completed), Level 1 flow, and rendering.
  */
 export class Game {
   /**
    * @param {HTMLCanvasElement} canvas
    */
   constructor(canvas) {
+    this.level = LEVEL_1;
     this.renderer = new Renderer(canvas);
     this.input = new InputManager();
     this.player = new Player();
-    this.checkpoints = new CheckpointManager();
+    this.checkpoints = new CheckpointManager(this.level.checkpoints);
     this.ui = new UIManager();
 
     this.state = GAME_STATES.LOADING;
@@ -32,6 +34,7 @@ export class Game {
     this.gridOffset = 0;
     this.score = 0;
     this.notificationTimer = 0;
+    this.finishWarningCooldown = 0;
     this.stars = this.createStarfield();
 
     this.rafId = null;
@@ -44,9 +47,13 @@ export class Game {
     this.startGame = this.startGame.bind(this);
     this.pauseGame = this.pauseGame.bind(this);
     this.resumeGame = this.resumeGame.bind(this);
+    this.restartLevel = this.restartLevel.bind(this);
+    this.dismissTutorial = this.dismissTutorial.bind(this);
     this.togglePause = this.togglePause.bind(this);
 
+    this.player.reset(this.level.startPosition);
     this.bindEvents();
+    this.ui.setTutorialInstructions(this.level.tutorialInstructions);
     this.ui.setLoadingProgress(0);
     this.ui.showStartScreen();
     this.syncHud();
@@ -98,6 +105,12 @@ export class Game {
     this.ui.onStart(this.startGame);
     this.ui.onPause(this.pauseGame);
     this.ui.onResume(this.resumeGame);
+    this.ui.onRestart(this.restartLevel);
+    this.ui.onDismissTutorial(this.dismissTutorial);
+  }
+
+  dismissTutorial() {
+    this.ui.hideTutorial();
   }
 
   handleResize() {
@@ -128,23 +141,42 @@ export class Game {
     this.isLoopRunning = false;
   }
 
-  startGame() {
-    if (this.state !== GAME_STATES.START) {
-      return;
-    }
-
-    this.player.reset();
-    this.checkpoints.reset();
+  resetRunState() {
+    this.player.reset(this.level.startPosition);
+    this.checkpoints.reset(this.level.checkpoints);
     this.score = 0;
     this.notificationTimer = 0;
+    this.finishWarningCooldown = 0;
     this.state = GAME_STATES.RUNNING;
     this.lastTimestamp = performance.now();
 
     this.ui.hideStartScreen();
     this.ui.hidePauseScreen();
+    this.ui.hideCompleteScreen();
     this.ui.hideNotification();
     this.ui.showHud();
+    this.ui.showTutorial();
     this.syncHud();
+  }
+
+  startGame() {
+    if (this.state !== GAME_STATES.START) {
+      return;
+    }
+
+    this.resetRunState();
+  }
+
+  restartLevel() {
+    if (
+      this.state !== GAME_STATES.RUNNING &&
+      this.state !== GAME_STATES.PAUSED &&
+      this.state !== GAME_STATES.COMPLETED
+    ) {
+      return;
+    }
+
+    this.resetRunState();
   }
 
   pauseGame() {
@@ -212,14 +244,21 @@ export class Game {
       return;
     }
 
+    this.updateEnvironment(dt);
+
+    if (this.state === GAME_STATES.COMPLETED) {
+      this.checkpoints.updateAnimations(dt);
+      return;
+    }
+
     const prevPlayerCenter = {
       x: this.player.position.x,
       y: this.player.position.y,
     };
 
-    this.updateEnvironment(dt);
     this.updatePlayer(dt);
     this.updateCheckpoints(dt, prevPlayerCenter);
+    this.checkFinishLine(dt);
     this.updateNotification(dt);
   }
 
@@ -250,7 +289,7 @@ export class Game {
       ? this.input.getState()
       : { thrust: false, up: false, horizontal: 0 };
 
-    this.player.update(dt, activeInput, isRunning);
+    this.player.update(dt, activeInput, isRunning, this.level.platforms);
     if (isRunning) {
       this.syncFuelHud();
     }
@@ -287,11 +326,56 @@ export class Game {
 
     const message =
       this.checkpoints.getRemainingCount() === 0
-        ? `ALL CHECKPOINTS CLEARED! +${pointsEarned}`
+        ? `ALL RINGS CLEARED! HEAD TO FINISH (+${pointsEarned})`
         : `CHECKPOINT CLEARED! +${pointsEarned}`;
 
     this.notificationTimer = CHECKPOINT_CONFIG.NOTIFICATION_DURATION;
     this.ui.showNotification(message);
+  }
+
+  /**
+   * Check whether the player has reached the Level 1 finish line.
+   * Blocks completion until all checkpoints have been collected.
+   * @param {number} dt
+   */
+  checkFinishLine(dt) {
+    if (this.state !== GAME_STATES.RUNNING) {
+      return;
+    }
+
+    if (this.finishWarningCooldown > 0) {
+      this.finishWarningCooldown = Math.max(0, this.finishWarningCooldown - dt);
+    }
+
+    if (!this.player.intersects(this.level.finishLine)) {
+      return;
+    }
+
+    const remaining = this.checkpoints.getRemainingCount();
+    if (remaining > 0) {
+      if (this.finishWarningCooldown === 0) {
+        this.finishWarningCooldown = 2.0;
+        this.notificationTimer = CHECKPOINT_CONFIG.NOTIFICATION_DURATION;
+        this.ui.showNotification(
+          `COLLECT ALL CHECKPOINTS FIRST! (${remaining} LEFT)`
+        );
+      }
+      return;
+    }
+
+    this.completeLevel();
+  }
+
+  completeLevel() {
+    this.state = GAME_STATES.COMPLETED;
+    this.ui.hideNotification();
+    this.ui.hideTutorial();
+    this.ui.showCompleteScreen({
+      score: this.score,
+      fuelPercent: Math.round(this.player.getFuelRatio() * 100),
+      collected: this.checkpoints.getCollectedCount(),
+      total: this.checkpoints.getTotalCount(),
+    });
   }
 
   /**
@@ -317,6 +401,9 @@ export class Game {
       stars: this.stars,
       arenaTime: this.arenaTime,
       gridOffset: this.gridOffset,
+      platforms: this.level.platforms,
+      finishLine: this.level.finishLine,
+      isFinishUnlocked: this.checkpoints.getRemainingCount() === 0,
       player: this.player,
       checkpoints: this.checkpoints.checkpoints,
       checkpointEffects: {

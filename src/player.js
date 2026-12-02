@@ -7,6 +7,16 @@ import {
   PLAYER_PHYSICS,
 } from './config.js';
 
+const DEFAULT_PLATFORMS = [
+  {
+    x: PLATFORM_CONFIG.X,
+    y: PLATFORM_CONFIG.Y,
+    width: PLATFORM_CONFIG.WIDTH,
+    height: PLATFORM_CONFIG.HEIGHT,
+    isRechargePad: true,
+  },
+];
+
 const MAX_PARTICLES = 140;
 
 /**
@@ -62,9 +72,9 @@ export class Player {
     this.trailAccumulator = 0;
   }
 
-  reset() {
-    this.position.x = PLAYER_CONFIG.START_X;
-    this.position.y = PLAYER_CONFIG.START_Y;
+  reset(startPosition) {
+    this.position.x = startPosition?.x ?? PLAYER_CONFIG.START_X;
+    this.position.y = startPosition?.y ?? PLAYER_CONFIG.START_Y;
     this.velocity.x = 0;
     this.velocity.y = 0;
     this.maxFuel = FUEL_CONFIG.maxFuel;
@@ -132,8 +142,14 @@ export class Player {
    * @param {number} dt Delta time in seconds
    * @param {{ thrust?: boolean, up?: boolean, horizontal?: number }} inputState
    * @param {boolean} isSimulatingPhysics True when game state is RUNNING
+   * @param {ReadonlyArray<object>} [platforms]
    */
-  update(dt, inputState, isSimulatingPhysics = true) {
+  update(
+    dt,
+    inputState,
+    isSimulatingPhysics = true,
+    platforms = DEFAULT_PLATFORMS
+  ) {
     this.animTime += dt;
 
     if (!isSimulatingPhysics) {
@@ -227,7 +243,7 @@ export class Player {
     this.position.x += this.velocity.x * dt;
     this.position.y += this.velocity.y * dt;
 
-    this.resolveCollisions(prevBottom);
+    this.resolveCollisions(prevBottom, platforms);
 
     // 5. Update animation state & particles
     this.updateAnimation(dt);
@@ -236,10 +252,11 @@ export class Player {
   }
 
   /**
-   * Keep player within visible arena bounds and handle landing on starting platform.
+   * Keep player within visible arena bounds and handle landing on level platforms.
    * @param {number} prevBottom
+   * @param {ReadonlyArray<object>} platforms
    */
-  resolveCollisions(prevBottom) {
+  resolveCollisions(prevBottom, platforms = DEFAULT_PLATFORMS) {
     this.isGrounded = false;
     this.isOnStartingPlatform = false;
     this.isTouchingCeiling = false;
@@ -260,22 +277,26 @@ export class Player {
       this.isTouchingWall = true;
     }
 
-    // Starting platform top surface collision
-    const withinPlatformX =
-      this.position.x + this.halfWidth * 0.6 > PLATFORM_CONFIG.X &&
-      this.position.x - this.halfWidth * 0.6 <
-        PLATFORM_CONFIG.X + PLATFORM_CONFIG.WIDTH;
+    // Platform top-surface collisions (start pad, safe landing pads, finish deck)
+    for (const platform of platforms) {
+      const withinPlatformX =
+        this.position.x + this.halfWidth * 0.6 > platform.x &&
+        this.position.x - this.halfWidth * 0.6 < platform.x + platform.width;
 
-    if (
-      withinPlatformX &&
-      this.velocity.y >= 0 &&
-      prevBottom <= PLATFORM_CONFIG.Y + 6 &&
-      this.position.y + this.halfHeight >= PLATFORM_CONFIG.Y
-    ) {
-      this.position.y = PLATFORM_CONFIG.Y - this.halfHeight;
-      this.velocity.y = 0;
-      this.isGrounded = true;
-      this.isOnStartingPlatform = true;
+      if (
+        withinPlatformX &&
+        this.velocity.y >= 0 &&
+        prevBottom <= platform.y + 6 &&
+        this.position.y + this.halfHeight >= platform.y
+      ) {
+        this.position.y = platform.y - this.halfHeight;
+        this.velocity.y = 0;
+        this.isGrounded = true;
+        if (platform.isRechargePad) {
+          this.isOnStartingPlatform = true;
+        }
+        break;
+      }
     }
 
     // Arena ceiling boundary

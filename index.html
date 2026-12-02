@@ -44,7 +44,7 @@
 
         <div class="hud-center">
           <span class="hud-title">JETPACK RACE</span>
-          <span class="hud-phase">CHECKPOINT CIRCUIT</span>
+          <span class="hud-phase">LEVEL 1 • TUTORIAL RACE</span>
         </div>
 
         <div class="hud-right">
@@ -70,6 +70,26 @@
         CHECKPOINT CLEARED!
       </div>
 
+      <!-- Dismissible Level 1 Tutorial Briefing -->
+      <aside
+        id="tutorial-panel"
+        class="tutorial-panel hidden"
+        aria-labelledby="tutorial-title"
+        aria-hidden="true"
+      >
+        <div class="tutorial-header">
+          <span id="tutorial-title" class="tutorial-title">FLIGHT BRIEFING // LEVEL 1</span>
+          <button
+            id="btn-dismiss-tutorial"
+            class="btn btn-ghost btn-tutorial-close"
+            type="button"
+          >
+            GOT IT
+          </button>
+        </div>
+        <ul id="tutorial-list" class="tutorial-list"></ul>
+      </aside>
+
       <!-- Initial Loading / Start Screen -->
       <section
         id="start-screen"
@@ -79,10 +99,10 @@
         aria-labelledby="game-title"
       >
         <div class="panel start-panel">
-          <p class="eyebrow">NEON AERIAL CIRCUIT // PHASE 04</p>
+          <p class="eyebrow">NEON AERIAL CIRCUIT // LEVEL 1</p>
           <h1 id="game-title" class="hero-title">JETPACK RACE</h1>
           <p class="subtitle">
-            Manage your jetpack fuel reserves, thread the neon checkpoint rings, and land on the launch pad to recharge.
+            Complete the Tutorial Race: fly through all 5 neon checkpoints while managing fuel, then cross the finish line.
           </p>
 
           <div id="loading-block" class="loading-block">
@@ -136,6 +156,48 @@
           <div class="button-row">
             <button id="btn-resume" class="btn btn-primary" type="button">
               RESUME
+            </button>
+            <button id="btn-pause-restart" class="btn btn-ghost" type="button">
+              RESTART
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Level 1 Completion Overlay -->
+      <section
+        id="complete-screen"
+        class="screen-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="complete-title"
+        aria-hidden="true"
+      >
+        <div class="panel complete-panel">
+          <p class="eyebrow">TUTORIAL RACE CLEARED</p>
+          <h2 id="complete-title" class="hero-title complete-hero">LEVEL 1 COMPLETE!</h2>
+          <p class="subtitle">
+            All checkpoints cleared and finish line crossed. Your orbital flight rig is race-ready.
+          </p>
+
+          <div class="stats-grid">
+            <div class="stat-card">
+              <span class="stat-label">FINAL SCORE</span>
+              <span id="complete-score" class="stat-value stat-score">0</span>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">REMAINING FUEL</span>
+              <span id="complete-fuel" class="stat-value stat-fuel">100%</span>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">CHECKPOINTS</span>
+              <span id="complete-checkpoints" class="stat-value stat-rings">5 / 5</span>
+            </div>
+          </div>
+
+          <div class="button-row">
+            <button id="btn-restart" class="btn btn-primary" type="button">
+              RESTART LEVEL 1
             </button>
           </div>
         </div>

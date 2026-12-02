@@ -1,5 +1,5 @@
 /**
- * Central configuration and constants for JETPACK RACE (Phase 04).
+ * Central configuration and constants for JETPACK RACE (Phase 05).
  */
 
 export const GAME_CONFIG = Object.freeze({
@@ -15,6 +15,7 @@ export const GAME_STATES = Object.freeze({
   START: 'start',
   RUNNING: 'running',
   PAUSED: 'paused',
+  COMPLETED: 'completed',
 });
 
 export const COLORS = Object.freeze({

@@ -6,6 +6,7 @@ export class UIManager {
   constructor() {
     this.startScreen = this.getElement('start-screen');
     this.pauseScreen = this.getElement('pause-screen');
+    this.completeScreen = this.getElement('complete-screen');
     this.errorScreen = this.getElement('error-screen');
     this.hudOverlay = this.getElement('hud-overlay');
 
@@ -16,6 +17,16 @@ export class UIManager {
     this.startButton = this.getElement('btn-start');
     this.pauseButton = this.getElement('btn-pause');
     this.resumeButton = this.getElement('btn-resume');
+    this.pauseRestartButton = this.getElement('btn-pause-restart');
+    this.restartButton = this.getElement('btn-restart');
+
+    this.tutorialPanel = this.getElement('tutorial-panel');
+    this.tutorialList = this.getElement('tutorial-list');
+    this.dismissTutorialButton = this.getElement('btn-dismiss-tutorial');
+
+    this.completeScore = this.getElement('complete-score');
+    this.completeFuel = this.getElement('complete-fuel');
+    this.completeCheckpoints = this.getElement('complete-checkpoints');
 
     this.fuelBadge = this.getElement('hud-fuel-badge');
     this.fuelFill = this.getElement('hud-fuel-fill');
@@ -84,8 +95,49 @@ export class UIManager {
 
   hidePauseScreen() {
     this.resumeButton.blur();
+    this.pauseRestartButton.blur();
     this.pauseScreen.classList.add('hidden');
     this.pauseScreen.setAttribute('aria-hidden', 'true');
+  }
+
+  /**
+   * @param {ReadonlyArray<string>} instructions
+   */
+  setTutorialInstructions(instructions) {
+    this.tutorialList.replaceChildren();
+    for (const line of instructions) {
+      const li = document.createElement('li');
+      li.textContent = line;
+      this.tutorialList.appendChild(li);
+    }
+  }
+
+  showTutorial() {
+    this.tutorialPanel.classList.remove('hidden');
+    this.tutorialPanel.setAttribute('aria-hidden', 'false');
+  }
+
+  hideTutorial() {
+    this.dismissTutorialButton.blur();
+    this.tutorialPanel.classList.add('hidden');
+    this.tutorialPanel.setAttribute('aria-hidden', 'true');
+  }
+
+  /**
+   * @param {{ score: number, fuelPercent: number, collected: number, total: number }} summary
+   */
+  showCompleteScreen({ score, fuelPercent, collected, total }) {
+    this.completeScore.textContent = String(score);
+    this.completeFuel.textContent = `${fuelPercent}%`;
+    this.completeCheckpoints.textContent = `${collected} / ${total}`;
+    this.completeScreen.classList.remove('hidden');
+    this.completeScreen.setAttribute('aria-hidden', 'false');
+  }
+
+  hideCompleteScreen() {
+    this.restartButton.blur();
+    this.completeScreen.classList.add('hidden');
+    this.completeScreen.setAttribute('aria-hidden', 'true');
   }
 
   showHud() {
@@ -97,6 +149,7 @@ export class UIManager {
     this.hudOverlay.classList.add('hidden');
     this.hudOverlay.setAttribute('aria-hidden', 'true');
     this.hideNotification();
+    this.hideTutorial();
   }
 
   /**
@@ -203,5 +256,20 @@ export class UIManager {
    */
   onResume(handler) {
     this.resumeButton.addEventListener('click', handler);
+  }
+
+  /**
+   * @param {() => void} handler
+   */
+  onRestart(handler) {
+    this.restartButton.addEventListener('click', handler);
+    this.pauseRestartButton.addEventListener('click', handler);
+  }
+
+  /**
+   * @param {() => void} handler
+   */
+  onDismissTutorial(handler) {
+    this.dismissTutorialButton.addEventListener('click', handler);
   }
 }

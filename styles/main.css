@@ -448,7 +448,114 @@ body {
 .button-row {
   display: flex;
   justify-content: center;
+  flex-wrap: wrap;
   gap: 12px;
+}
+
+/* Dismissible Tutorial Briefing */
+.tutorial-panel {
+  position: absolute;
+  top: 74px;
+  left: 24px;
+  width: min(330px, calc(100vw - 48px));
+  padding: 14px 16px;
+  background: rgba(6, 10, 26, 0.88);
+  border: 1px solid rgba(0, 245, 255, 0.45);
+  border-radius: 12px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55), 0 0 22px rgba(0, 245, 255, 0.14);
+  z-index: 11;
+}
+
+.tutorial-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.tutorial-title {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--neon-cyan);
+}
+
+.btn-tutorial-close {
+  padding: 4px 10px;
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+}
+
+.tutorial-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tutorial-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
+}
+
+.tutorial-list li::before {
+  content: '▸';
+  color: var(--neon-lime);
+  font-size: 0.85rem;
+}
+
+/* Level Completion Stats */
+.complete-hero {
+  font-size: clamp(1.85rem, 4vw, 2.6rem);
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 26px;
+}
+
+.stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(0, 245, 255, 0.25);
+  border-radius: 10px;
+}
+
+.stat-label {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+}
+
+.stat-value {
+  font-family: var(--font-mono);
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
+.stat-score {
+  color: var(--neon-amber);
+}
+
+.stat-fuel {
+  color: var(--neon-cyan);
+}
+
+.stat-rings {
+  color: var(--neon-lime);
 }
 
 @media (max-width: 960px) {
@@ -470,6 +577,16 @@ body {
 
   .fuel-bar {
     width: 88px;
+  }
+
+  .tutorial-panel {
+    top: 108px;
+    left: 14px;
+    width: calc(100vw - 28px);
+  }
+
+  .stats-grid {
+    grid-template-columns: 1fr;
   }
 
   .hud-notification {

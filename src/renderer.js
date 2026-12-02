@@ -82,11 +82,16 @@ export class Renderer {
     this.drawAtmosphericBackground(sceneState.arenaTime);
     this.drawStarfield(sceneState.stars, sceneState.arenaTime);
     this.drawArenaEnvironment(sceneState.gridOffset, sceneState.arenaTime);
-    this.drawStartingPlatform(sceneState.arenaTime);
+    this.drawPlatforms(sceneState.platforms, sceneState.arenaTime);
+    this.drawFinishLine(
+      sceneState.finishLine,
+      sceneState.isFinishUnlocked,
+      sceneState.arenaTime
+    );
     this.drawCheckpoints(sceneState.checkpoints);
     this.drawParticles(sceneState.player.particles);
     this.drawParticles(sceneState.checkpointEffects?.particles);
-    this.drawPlayer(sceneState.player, sceneState.arenaTime);
+    this.drawPlayer(sceneState.player, sceneState.arenaTime, sceneState.platforms);
     this.drawCheckpointEffects(sceneState.checkpointEffects);
 
     ctx.restore();
@@ -280,80 +285,227 @@ export class Renderer {
     ctx.restore();
   }
 
-  drawStartingPlatform(arenaTime) {
+  drawPlatforms(platforms, arenaTime) {
+    const list =
+      platforms && platforms.length > 0
+        ? platforms
+        : [
+            {
+              x: PLATFORM_CONFIG.X,
+              y: PLATFORM_CONFIG.Y,
+              width: PLATFORM_CONFIG.WIDTH,
+              height: PLATFORM_CONFIG.HEIGHT,
+              label: 'START PAD',
+              isRechargePad: true,
+              kind: 'start',
+            },
+          ];
+
+    for (const platform of list) {
+      this.drawSinglePlatform(platform, arenaTime);
+    }
+  }
+
+  drawSinglePlatform(platform, arenaTime) {
     const { ctx } = this;
-    const { X, Y, WIDTH, HEIGHT } = PLATFORM_CONFIG;
+    const { x, y, width, height, kind, isRechargePad, label } = platform;
 
-    // Support pylons beneath launch deck
-    const pylonGrad = ctx.createLinearGradient(0, Y + HEIGHT, 0, GAME_CONFIG.VIRTUAL_HEIGHT);
+    const accentColor =
+      kind === 'finish'
+        ? COLORS.NEON_LIME
+        : isRechargePad
+          ? COLORS.NEON_CYAN
+          : COLORS.NEON_MAGENTA;
+
+    // Support pylons beneath deck
+    const pylonGrad = ctx.createLinearGradient(0, y + height, 0, GAME_CONFIG.VIRTUAL_HEIGHT);
     pylonGrad.addColorStop(0, '#18244d');
-    pylonGrad.addColorStop(1, 'rgba(9, 14, 36, 0.2)');
+    pylonGrad.addColorStop(1, 'rgba(9, 14, 36, 0.15)');
     ctx.fillStyle = pylonGrad;
-    ctx.fillRect(X + 30, Y + HEIGHT, 22, GAME_CONFIG.VIRTUAL_HEIGHT - (Y + HEIGHT));
+    ctx.fillRect(x + 22, y + height, 18, GAME_CONFIG.VIRTUAL_HEIGHT - (y + height));
     ctx.fillRect(
-      X + WIDTH - 52,
-      Y + HEIGHT,
-      22,
-      GAME_CONFIG.VIRTUAL_HEIGHT - (Y + HEIGHT)
+      x + width - 40,
+      y + height,
+      18,
+      GAME_CONFIG.VIRTUAL_HEIGHT - (y + height)
     );
 
-    // Subtle energy core strips inside pylons
-    ctx.fillStyle = 'rgba(0, 245, 255, 0.45)';
-    ctx.fillRect(X + 39, Y + HEIGHT, 4, GAME_CONFIG.VIRTUAL_HEIGHT - (Y + HEIGHT));
+    ctx.fillStyle = isRechargePad
+      ? 'rgba(0, 245, 255, 0.45)'
+      : 'rgba(255, 43, 214, 0.28)';
+    ctx.fillRect(x + 29, y + height, 4, GAME_CONFIG.VIRTUAL_HEIGHT - (y + height));
     ctx.fillRect(
-      X + WIDTH - 43,
-      Y + HEIGHT,
+      x + width - 33,
+      y + height,
       4,
-      GAME_CONFIG.VIRTUAL_HEIGHT - (Y + HEIGHT)
+      GAME_CONFIG.VIRTUAL_HEIGHT - (y + height)
     );
 
-    // Main launch platform hull
+    // Main platform hull
     ctx.save();
     ctx.beginPath();
-    ctx.moveTo(X + 14, Y);
-    ctx.lineTo(X + WIDTH - 14, Y);
-    ctx.lineTo(X + WIDTH, Y + 12);
-    ctx.lineTo(X + WIDTH - 10, Y + HEIGHT);
-    ctx.lineTo(X + 10, Y + HEIGHT);
-    ctx.lineTo(X, Y + 12);
+    ctx.moveTo(x + 12, y);
+    ctx.lineTo(x + width - 12, y);
+    ctx.lineTo(x + width, y + 10);
+    ctx.lineTo(x + width - 8, y + height);
+    ctx.lineTo(x + 8, y + height);
+    ctx.lineTo(x, y + 10);
     ctx.closePath();
 
-    const deckGrad = ctx.createLinearGradient(X, Y, X, Y + HEIGHT);
+    const deckGrad = ctx.createLinearGradient(x, y, x, y + height);
     deckGrad.addColorStop(0, '#1e2c5c');
     deckGrad.addColorStop(1, COLORS.PLATFORM_DARK);
     ctx.fillStyle = deckGrad;
     ctx.fill();
 
-    ctx.strokeStyle = COLORS.NEON_CYAN;
+    ctx.strokeStyle = accentColor;
     ctx.lineWidth = 2;
-    ctx.shadowColor = COLORS.NEON_CYAN;
-    ctx.shadowBlur = 14;
+    ctx.shadowColor = accentColor;
+    ctx.shadowBlur = 12;
     ctx.stroke();
     ctx.restore();
 
-    // Caution / start chevrons on deck face
-    ctx.fillStyle = 'rgba(255, 190, 11, 0.78)';
-    for (let i = 0; i < 6; i += 1) {
-      const cx = X + 36 + i * 34;
+    // Pad deck chevrons
+    ctx.fillStyle =
+      kind === 'finish'
+        ? 'rgba(57, 255, 20, 0.55)'
+        : isRechargePad
+          ? 'rgba(255, 190, 11, 0.72)'
+          : 'rgba(0, 245, 255, 0.38)';
+    const chevronCount = Math.max(2, Math.floor((width - 48) / 34));
+    for (let i = 0; i < chevronCount; i += 1) {
+      const cx = x + 28 + i * 34;
       ctx.beginPath();
-      ctx.moveTo(cx, Y + 12);
-      ctx.lineTo(cx + 14, Y + 12);
-      ctx.lineTo(cx + 6, Y + 24);
-      ctx.lineTo(cx - 8, Y + 24);
+      ctx.moveTo(cx, y + 8);
+      ctx.lineTo(cx + 12, y + 8);
+      ctx.lineTo(cx + 6, y + 18);
+      ctx.lineTo(cx - 6, y + 18);
       ctx.closePath();
       ctx.fill();
     }
 
-    // Animated launch pad edge beacons
+    // Pad label
+    if (label) {
+      ctx.save();
+      ctx.font = '700 9px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(244, 247, 255, 0.75)';
+      ctx.fillText(
+        isRechargePad ? `${label} • REFUEL` : label,
+        x + width * 0.5,
+        y + height - 6
+      );
+      ctx.restore();
+    }
+
+    // Animated launch/pad beacons
     const beaconPulse = 0.55 + 0.45 * Math.sin(arenaTime * 4);
     ctx.save();
-    ctx.fillStyle = COLORS.NEON_LIME;
-    ctx.shadowColor = COLORS.NEON_LIME;
-    ctx.shadowBlur = 12 * beaconPulse;
+    ctx.fillStyle = accentColor;
+    ctx.shadowColor = accentColor;
+    ctx.shadowBlur = 10 * beaconPulse;
     ctx.beginPath();
-    ctx.arc(X + 20, Y + 6, 4, 0, Math.PI * 2);
-    ctx.arc(X + WIDTH - 20, Y + 6, 4, 0, Math.PI * 2);
+    ctx.arc(x + 16, y + 5, 3.5, 0, Math.PI * 2);
+    ctx.arc(x + width - 16, y + 5, 3.5, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+  }
+
+  /**
+   * Draw the futuristic Level 1 Finish Line gate (locked vs. unlocked state).
+   * @param {{ x: number, y: number, width: number, height: number } | undefined} finishLine
+   * @param {boolean} isUnlocked
+   * @param {number} arenaTime
+   */
+  drawFinishLine(finishLine, isUnlocked, arenaTime) {
+    if (!finishLine) {
+      return;
+    }
+
+    const { ctx } = this;
+    const { x, y, width, height } = finishLine;
+    const pulse = 0.75 + 0.25 * Math.sin(arenaTime * 5);
+    const gateColor = isUnlocked ? COLORS.NEON_LIME : COLORS.NEON_AMBER;
+
+    ctx.save();
+
+    // Inner portal energy field
+    const fieldGrad = ctx.createLinearGradient(x, y, x, y + height);
+    if (isUnlocked) {
+      fieldGrad.addColorStop(0, 'rgba(57, 255, 20, 0.28)');
+      fieldGrad.addColorStop(0.5, 'rgba(0, 245, 255, 0.18)');
+      fieldGrad.addColorStop(1, 'rgba(57, 255, 20, 0.32)');
+    } else {
+      fieldGrad.addColorStop(0, 'rgba(255, 190, 11, 0.14)');
+      fieldGrad.addColorStop(1, 'rgba(255, 43, 214, 0.12)');
+    }
+    ctx.fillStyle = fieldGrad;
+    ctx.fillRect(x + 6, y + 18, width - 12, height - 18);
+
+    // Laser barrier lines inside gate when locked, or racing chevrons when open
+    if (!isUnlocked) {
+      ctx.strokeStyle = 'rgba(255, 190, 11, 0.48)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 8]);
+      for (let ly = y + 36; ly < y + height - 8; ly += 22) {
+        ctx.beginPath();
+        ctx.moveTo(x + 8, ly);
+        ctx.lineTo(x + width - 8, ly);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    } else {
+      ctx.strokeStyle = `rgba(57, 255, 20, ${0.75 * pulse})`;
+      ctx.lineWidth = 2.5;
+      const offset = (arenaTime * 60) % 24;
+      for (let cy = y + 32 + offset; cy < y + height - 8; cy += 24) {
+        ctx.beginPath();
+        ctx.moveTo(x + width * 0.5 - 14, cy + 8);
+        ctx.lineTo(x + width * 0.5, cy);
+        ctx.lineTo(x + width * 0.5 + 14, cy + 8);
+        ctx.stroke();
+      }
+    }
+
+    // Left and right glowing gate pillars
+    ctx.fillStyle = '#142047';
+    ctx.strokeStyle = gateColor;
+    ctx.lineWidth = 2;
+    ctx.shadowColor = gateColor;
+    ctx.shadowBlur = 14 * pulse;
+    ctx.fillRect(x, y + 14, 8, height - 14);
+    ctx.strokeRect(x, y + 14, 8, height - 14);
+    ctx.fillRect(x + width - 8, y + 14, 8, height - 14);
+    ctx.strokeRect(x + width - 8, y + 14, 8, height - 14);
+
+    // Checkered neon header banner
+    const bannerH = 20;
+    ctx.fillStyle = '#0c1430';
+    ctx.fillRect(x - 6, y - 2, width + 12, bannerH);
+    ctx.strokeRect(x - 6, y - 2, width + 12, bannerH);
+
+    // Checkered accent blocks on top bar
+    const cell = 10;
+    for (let cx = x - 4; cx < x + width + 2; cx += cell) {
+      const idx = Math.floor((cx - (x - 4)) / cell);
+      ctx.fillStyle =
+        idx % 2 === 0 ? 'rgba(244, 247, 255, 0.85)' : 'rgba(0, 245, 255, 0.25)';
+      ctx.fillRect(cx, y, Math.min(cell - 1, x + width + 4 - cx), 5);
+    }
+
+    // Gate status label
+    ctx.shadowBlur = 0;
+    ctx.font = '800 10px "Cascadia Code", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = gateColor;
+    ctx.fillText(
+      isUnlocked ? 'FINISH • OPEN' : 'FINISH • LOCKED',
+      x + width * 0.5,
+      y + 12
+    );
+
     ctx.restore();
   }
 
@@ -544,18 +696,25 @@ export class Renderer {
    * Draw the jetpack racer character, idle/flying animations, and active jet flames.
    * @param {import('./player.js').Player} player
    * @param {number} arenaTime
+   * @param {ReadonlyArray<object>} [platforms]
    */
-  drawPlayer(player, arenaTime) {
+  drawPlayer(player, arenaTime, platforms = []) {
     const { ctx } = this;
     const drawX = player.position.x;
     const drawY = player.position.y + player.hoverOffset;
 
-    // Dynamic ground shadow on starting platform or arena floor below player
-    const overPlatform =
-      drawX >= PLATFORM_CONFIG.X &&
-      drawX <= PLATFORM_CONFIG.X + PLATFORM_CONFIG.WIDTH &&
-      drawY + player.halfHeight <= PLATFORM_CONFIG.Y + 4;
-    const shadowY = overPlatform ? PLATFORM_CONFIG.Y + 2 : ARENA_BOUNDS.FLOOR + 2;
+    // Dynamic ground shadow on nearest platform below player or arena floor
+    let shadowY = ARENA_BOUNDS.FLOOR + 2;
+    for (const platform of platforms) {
+      if (
+        drawX >= platform.x &&
+        drawX <= platform.x + platform.width &&
+        drawY + player.halfHeight <= platform.y + 4 &&
+        platform.y + 2 < shadowY
+      ) {
+        shadowY = platform.y + 2;
+      }
+    }
     const altitude = Math.max(0, shadowY - (drawY + player.halfHeight));
     const shadowFactor = Math.max(0.25, 1 - altitude / 420);
 
