@@ -144,6 +144,34 @@ body {
   animation: toastPop 0.22s ease-out;
 }
 
+.hud-notification.is-warning {
+  color: #fff5f7;
+  background: linear-gradient(90deg, #d92648, #ff6b00);
+  box-shadow: 0 0 26px rgba(255, 59, 92, 0.65);
+}
+
+.hazard-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at center,
+    rgba(255, 59, 92, 0) 55%,
+    rgba(255, 59, 92, 0.38) 100%
+  );
+  z-index: 9;
+  animation: hazardFade 0.38s ease-out forwards;
+}
+
+@keyframes hazardFade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 @keyframes toastPop {
   from {
     opacity: 0;
@@ -556,6 +584,35 @@ body {
 
 .stat-rings {
   color: var(--neon-lime);
+}
+
+.level-select-row {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.btn-level {
+  padding: 8px 16px;
+  font-size: 0.74rem;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.btn-level:hover {
+  color: var(--text-primary);
+  border-color: var(--neon-cyan);
+}
+
+.btn-level.is-active {
+  color: var(--neon-cyan);
+  background: rgba(0, 245, 255, 0.12);
+  border-color: var(--neon-cyan);
+  box-shadow: 0 0 14px rgba(0, 245, 255, 0.28);
 }
 
 @media (max-width: 960px) {

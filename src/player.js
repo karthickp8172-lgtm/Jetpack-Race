@@ -67,6 +67,9 @@ export class Player {
     this.isTouchingCeiling = false;
     this.isTouchingWall = false;
 
+    this.invulnerabilityTimer = 0;
+    this.stunTimer = 0;
+
     this.particles = [];
     this.exhaustAccumulator = 0;
     this.trailAccumulator = 0;
@@ -94,6 +97,9 @@ export class Player {
     this.isOnStartingPlatform = true;
     this.isTouchingCeiling = false;
     this.isTouchingWall = false;
+
+    this.invulnerabilityTimer = 0;
+    this.stunTimer = 0;
 
     this.particles.length = 0;
     this.exhaustAccumulator = 0;
@@ -166,8 +172,17 @@ export class Player {
 
     this.hoverOffset = 0;
 
-    const wantsSpaceThrust = Boolean(inputState?.thrust);
-    const wantsUpAssist = Boolean(inputState?.up) && !wantsSpaceThrust;
+    if (this.invulnerabilityTimer > 0) {
+      this.invulnerabilityTimer = Math.max(0, this.invulnerabilityTimer - dt);
+    }
+    if (this.stunTimer > 0) {
+      this.stunTimer = Math.max(0, this.stunTimer - dt);
+    }
+
+    const isControlLocked = this.stunTimer > 0;
+    const wantsSpaceThrust = !isControlLocked && Boolean(inputState?.thrust);
+    const wantsUpAssist =
+      !isControlLocked && Boolean(inputState?.up) && !wantsSpaceThrust;
     const hasFuel = this.fuel > 0;
 
     const applySpaceThrust = wantsSpaceThrust && hasFuel;
@@ -207,7 +222,7 @@ export class Player {
     }
 
     // 2. Horizontal acceleration, momentum, and smooth friction deceleration
-    const horizontalInput = inputState?.horizontal ?? 0;
+    const horizontalInput = isControlLocked ? 0 : (inputState?.horizontal ?? 0);
     if (horizontalInput !== 0) {
       this.velocity.x +=
         horizontalInput * PLAYER_PHYSICS.horizontalAcceleration * dt;
@@ -451,5 +466,29 @@ export class Player {
 
   isOutOfFuel() {
     return this.fuel <= 0;
+  }
+
+  isInvulnerable() {
+    return this.invulnerabilityTimer > 0;
+  }
+
+  isStunned() {
+    return this.stunTimer > 0;
+  }
+
+  /**
+   * Apply hazard collision knockback, brief stun, and cooldown invulnerability.
+   * @param {{ x: number, y: number }} hazardCenter
+   * @param {{ stunDuration: number, invulnerabilityDuration: number, knockbackX: number, knockbackY: number }} config
+   */
+  applyHazardHit(hazardCenter, config) {
+    this.invulnerabilityTimer = config.invulnerabilityDuration;
+    this.stunTimer = config.stunDuration;
+    this.isThrusting = false;
+
+    const dirX = this.position.x >= hazardCenter.x ? 1 : -1;
+    const dirY = this.position.y >= hazardCenter.y ? 1 : -1;
+    this.velocity.x = dirX * config.knockbackX;
+    this.velocity.y = dirY * config.knockbackY;
   }
 }

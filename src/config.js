@@ -123,3 +123,13 @@ export const CHECKPOINT_CONFIG = Object.freeze({
     Object.freeze({ id: 6, x: 745, y: 555, radius: 42, points: 100 }),
   ]),
 });
+
+export const HAZARD_CONFIG = Object.freeze({
+  penaltyPoints: 50,
+  stunDuration: 0.35,
+  invulnerabilityDuration: 1.4,
+  knockbackX: 210,
+  knockbackY: 165,
+  hitboxInset: 4,
+  notificationDuration: 1.4,
+});

@@ -15,19 +15,27 @@ export class UIManager {
     this.loadingBar = this.getElement('loading-bar');
 
     this.startButton = this.getElement('btn-start');
+    this.selectLevel1Button = this.getElement('btn-select-level-1');
+    this.selectLevel2Button = this.getElement('btn-select-level-2');
     this.pauseButton = this.getElement('btn-pause');
     this.resumeButton = this.getElement('btn-resume');
     this.pauseRestartButton = this.getElement('btn-pause-restart');
+    this.nextLevelButton = this.getElement('btn-next-level');
     this.restartButton = this.getElement('btn-restart');
 
     this.tutorialPanel = this.getElement('tutorial-panel');
     this.tutorialList = this.getElement('tutorial-list');
     this.dismissTutorialButton = this.getElement('btn-dismiss-tutorial');
 
+    this.completeEyebrow = this.getElement('complete-eyebrow');
+    this.completeTitle = this.getElement('complete-title');
+    this.completeSubtitle = this.getElement('complete-subtitle');
     this.completeScore = this.getElement('complete-score');
     this.completeFuel = this.getElement('complete-fuel');
     this.completeCheckpoints = this.getElement('complete-checkpoints');
 
+    this.hudPhase = this.getElement('hud-phase');
+    this.hazardFlash = this.getElement('hud-hazard-flash');
     this.fuelBadge = this.getElement('hud-fuel-badge');
     this.fuelFill = this.getElement('hud-fuel-fill');
     this.fuelText = this.getElement('hud-fuel-text');
@@ -124,9 +132,36 @@ export class UIManager {
   }
 
   /**
-   * @param {{ score: number, fuelPercent: number, collected: number, total: number }} summary
+   * @param {{
+   *   eyebrow?: string,
+   *   title?: string,
+   *   subtitle?: string,
+   *   hasNextLevel?: boolean,
+   *   score: number,
+   *   fuelPercent: number,
+   *   collected: number,
+   *   total: number
+   * }} summary
    */
-  showCompleteScreen({ score, fuelPercent, collected, total }) {
+  showCompleteScreen({
+    eyebrow,
+    title,
+    subtitle,
+    hasNextLevel = false,
+    score,
+    fuelPercent,
+    collected,
+    total,
+  }) {
+    this.completeEyebrow.textContent = eyebrow ?? 'RACE CLEARED';
+    this.completeTitle.textContent = title ?? 'LEVEL COMPLETE!';
+    this.completeSubtitle.textContent =
+      subtitle ?? 'All checkpoints cleared and finish line crossed.';
+
+    this.nextLevelButton.classList.toggle('hidden', !hasNextLevel);
+    this.restartButton.classList.toggle('btn-primary', !hasNextLevel);
+    this.restartButton.classList.toggle('btn-ghost', hasNextLevel);
+
     this.completeScore.textContent = String(score);
     this.completeFuel.textContent = `${fuelPercent}%`;
     this.completeCheckpoints.textContent = `${collected} / ${total}`;
@@ -136,8 +171,30 @@ export class UIManager {
 
   hideCompleteScreen() {
     this.restartButton.blur();
+    this.nextLevelButton.blur();
     this.completeScreen.classList.add('hidden');
     this.completeScreen.setAttribute('aria-hidden', 'true');
+  }
+
+  /**
+   * Update active level label in HUD and active state on start-screen level buttons.
+   * @param {number} levelId
+   * @param {string} hudLabel
+   */
+  setActiveLevelUI(levelId, hudLabel) {
+    this.hudPhase.textContent = hudLabel;
+    this.selectLevel1Button.classList.toggle('is-active', levelId === 1);
+    this.selectLevel2Button.classList.toggle('is-active', levelId === 2);
+  }
+
+  triggerHazardFlash() {
+    this.hazardFlash.classList.add('hidden');
+    void this.hazardFlash.offsetWidth;
+    this.hazardFlash.classList.remove('hidden');
+  }
+
+  hideHazardFlash() {
+    this.hazardFlash.classList.add('hidden');
   }
 
   showHud() {
@@ -150,6 +207,7 @@ export class UIManager {
     this.hudOverlay.setAttribute('aria-hidden', 'true');
     this.hideNotification();
     this.hideTutorial();
+    this.hideHazardFlash();
   }
 
   /**
@@ -172,14 +230,17 @@ export class UIManager {
 
   /**
    * @param {string} message
+   * @param {'info' | 'warning'} [variant]
    */
-  showNotification(message) {
+  showNotification(message, variant = 'info') {
     this.notificationBanner.textContent = message;
+    this.notificationBanner.classList.toggle('is-warning', variant === 'warning');
     this.notificationBanner.classList.remove('hidden');
     this.notificationBanner.setAttribute('aria-hidden', 'false');
   }
 
   hideNotification() {
+    this.notificationBanner.classList.remove('is-warning');
     this.notificationBanner.classList.add('hidden');
     this.notificationBanner.setAttribute('aria-hidden', 'true');
   }
@@ -271,5 +332,26 @@ export class UIManager {
    */
   onDismissTutorial(handler) {
     this.dismissTutorialButton.addEventListener('click', handler);
+  }
+
+  /**
+   * @param {(levelId: number) => void} handler
+   */
+  onSelectLevel(handler) {
+    this.selectLevel1Button.addEventListener('click', () => {
+      this.selectLevel1Button.blur();
+      handler(1);
+    });
+    this.selectLevel2Button.addEventListener('click', () => {
+      this.selectLevel2Button.blur();
+      handler(2);
+    });
+  }
+
+  /**
+   * @param {() => void} handler
+   */
+  onNextLevel(handler) {
+    this.nextLevelButton.addEventListener('click', handler);
   }
 }

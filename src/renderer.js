@@ -68,7 +68,7 @@ export class Renderer {
 
     // Reset transform to fill the full physical canvas with deep space backdrop.
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    this.drawBackdropFill();
+    this.drawBackdropFill(sceneState.theme);
 
     // Apply consistent virtual coordinate system transform.
     ctx.save();
@@ -79,9 +79,13 @@ export class Renderer {
     ctx.rect(0, 0, GAME_CONFIG.VIRTUAL_WIDTH, GAME_CONFIG.VIRTUAL_HEIGHT);
     ctx.clip();
 
-    this.drawAtmosphericBackground(sceneState.arenaTime);
+    this.drawAtmosphericBackground(sceneState.arenaTime, sceneState.theme);
     this.drawStarfield(sceneState.stars, sceneState.arenaTime);
-    this.drawArenaEnvironment(sceneState.gridOffset, sceneState.arenaTime);
+    this.drawArenaEnvironment(
+      sceneState.gridOffset,
+      sceneState.arenaTime,
+      sceneState.theme
+    );
     this.drawPlatforms(sceneState.platforms, sceneState.arenaTime);
     this.drawFinishLine(
       sceneState.finishLine,
@@ -89,39 +93,43 @@ export class Renderer {
       sceneState.arenaTime
     );
     this.drawCheckpoints(sceneState.checkpoints);
+    this.drawHazards(sceneState.hazards, sceneState.arenaTime);
     this.drawParticles(sceneState.player.particles);
     this.drawParticles(sceneState.checkpointEffects?.particles);
+    this.drawParticles(sceneState.hazardParticles);
     this.drawPlayer(sceneState.player, sceneState.arenaTime, sceneState.platforms);
     this.drawCheckpointEffects(sceneState.checkpointEffects);
 
     ctx.restore();
   }
 
-  drawBackdropFill() {
+  drawBackdropFill(theme) {
     const { ctx, viewportWidth, viewportHeight } = this;
     const gradient = ctx.createLinearGradient(0, 0, 0, viewportHeight);
-    gradient.addColorStop(0, COLORS.BG_TOP);
-    gradient.addColorStop(0.6, COLORS.BG_MID);
-    gradient.addColorStop(1, COLORS.BG_BOTTOM);
+    gradient.addColorStop(0, theme?.bgTop ?? COLORS.BG_TOP);
+    gradient.addColorStop(0.6, theme?.bgMid ?? COLORS.BG_MID);
+    gradient.addColorStop(1, theme?.bgBottom ?? COLORS.BG_BOTTOM);
 
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, viewportWidth, viewportHeight);
   }
 
-  drawAtmosphericBackground(arenaTime) {
+  drawAtmosphericBackground(arenaTime, theme) {
     const { ctx } = this;
     const width = GAME_CONFIG.VIRTUAL_WIDTH;
     const height = GAME_CONFIG.VIRTUAL_HEIGHT;
 
     const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
-    skyGrad.addColorStop(0, COLORS.BG_TOP);
-    skyGrad.addColorStop(0.58, COLORS.BG_MID);
-    skyGrad.addColorStop(1, COLORS.BG_BOTTOM);
+    skyGrad.addColorStop(0, theme?.bgTop ?? COLORS.BG_TOP);
+    skyGrad.addColorStop(0.58, theme?.bgMid ?? COLORS.BG_MID);
+    skyGrad.addColorStop(1, theme?.bgBottom ?? COLORS.BG_BOTTOM);
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, width, height);
 
     // Subtle pulsing neon nebulae
     const pulse = 0.85 + Math.sin(arenaTime * 0.8) * 0.15;
+    const primaryRgb = theme?.nebulaPrimary ?? '0, 245, 255';
+    const secondaryRgb = theme?.nebulaSecondary ?? '255, 43, 214';
 
     const cyanNebula = ctx.createRadialGradient(
       width * 0.28,
@@ -131,8 +139,8 @@ export class Renderer {
       height * 0.28,
       360
     );
-    cyanNebula.addColorStop(0, `rgba(0, 245, 255, ${0.14 * pulse})`);
-    cyanNebula.addColorStop(1, 'rgba(0, 245, 255, 0)');
+    cyanNebula.addColorStop(0, `rgba(${primaryRgb}, ${0.14 * pulse})`);
+    cyanNebula.addColorStop(1, `rgba(${primaryRgb}, 0)`);
     ctx.fillStyle = cyanNebula;
     ctx.fillRect(0, 0, width, height);
 
@@ -144,8 +152,8 @@ export class Renderer {
       height * 0.36,
       400
     );
-    magentaNebula.addColorStop(0, `rgba(255, 43, 214, ${0.15 * pulse})`);
-    magentaNebula.addColorStop(1, 'rgba(255, 43, 214, 0)');
+    magentaNebula.addColorStop(0, `rgba(${secondaryRgb}, ${0.15 * pulse})`);
+    magentaNebula.addColorStop(1, `rgba(${secondaryRgb}, 0)`);
     ctx.fillStyle = magentaNebula;
     ctx.fillRect(0, 0, width, height);
   }
@@ -170,11 +178,15 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  drawArenaEnvironment(gridOffset, arenaTime) {
+  drawArenaEnvironment(gridOffset, arenaTime, theme) {
     const { ctx } = this;
     const width = GAME_CONFIG.VIRTUAL_WIDTH;
     const height = GAME_CONFIG.VIRTUAL_HEIGHT;
     const horizonY = 470;
+    const towerAccent = theme?.towerAccent ?? 'rgba(0, 245, 255, 0.25)';
+    const laneColor = theme?.laneLine ?? 'rgba(0, 245, 255, 0.12)';
+    const gridColor = theme?.gridLine ?? COLORS.GRID_LINE;
+    const horizonColor = theme?.horizonColor ?? COLORS.NEON_MAGENTA;
 
     // Distant futuristic arena towers / circuit silhouettes
     ctx.fillStyle = 'rgba(11, 18, 46, 0.9)';
@@ -193,14 +205,14 @@ export class Renderer {
     for (const s of structures) {
       const y = horizonY - s.h;
       ctx.fillRect(s.x, y, s.w, s.h);
-      ctx.fillStyle = 'rgba(0, 245, 255, 0.25)';
+      ctx.fillStyle = towerAccent;
       ctx.fillRect(s.x + 6, y + 10, s.w - 12, 3);
       ctx.fillStyle = 'rgba(11, 18, 46, 0.9)';
     }
 
     // Upper aerial racing lane guide lines
     ctx.save();
-    ctx.strokeStyle = 'rgba(0, 245, 255, 0.12)';
+    ctx.strokeStyle = laneColor;
     ctx.lineWidth = 1.5;
     ctx.setLineDash([18, 22]);
     ctx.lineDashOffset = gridOffset * 1.4;
@@ -221,7 +233,7 @@ export class Renderer {
 
     // Scrolling perspective floor grid
     ctx.save();
-    ctx.strokeStyle = COLORS.GRID_LINE;
+    ctx.strokeStyle = gridColor;
     ctx.lineWidth = 1;
 
     const spacing = 80;
@@ -247,9 +259,9 @@ export class Renderer {
     // Glowing neon horizon rail
     const railGlow = 0.75 + 0.25 * Math.sin(arenaTime * 2.4);
     ctx.save();
-    ctx.strokeStyle = COLORS.NEON_MAGENTA;
+    ctx.strokeStyle = horizonColor;
     ctx.lineWidth = 3;
-    ctx.shadowColor = COLORS.NEON_MAGENTA;
+    ctx.shadowColor = horizonColor;
     ctx.shadowBlur = 16 * railGlow;
     ctx.beginPath();
     ctx.moveTo(0, horizonY);
@@ -615,6 +627,104 @@ export class Renderer {
   }
 
   /**
+   * Draw moving hazard drones and plasma barriers with visible patrol rails.
+   * @param {Array<object> | undefined} hazards
+   * @param {number} arenaTime
+   */
+  drawHazards(hazards, arenaTime) {
+    if (!hazards || hazards.length === 0) {
+      return;
+    }
+
+    const { ctx } = this;
+    const pulse = 0.75 + 0.25 * Math.sin(arenaTime * 7);
+
+    for (const h of hazards) {
+      // Predictable patrol track guide
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 59, 92, 0.25)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 8]);
+      ctx.beginPath();
+      if (h.axis === 'x') {
+        ctx.moveTo(h.baseX - h.amplitude, h.baseY);
+        ctx.lineTo(h.baseX + h.amplitude, h.baseY);
+      } else {
+        ctx.moveTo(h.baseX, h.baseY - h.amplitude);
+        ctx.lineTo(h.baseX, h.baseY + h.amplitude);
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      const cx = h.x + h.width * 0.5;
+      const cy = h.y + h.height * 0.5;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+
+      if (h.kind === 'drone') {
+        // Spinning crimson/amber orbital defense drone
+        const outerRadius = Math.min(h.width, h.height) * 0.5;
+        ctx.rotate(arenaTime * 2.8);
+
+        ctx.strokeStyle = '#ff3b5c';
+        ctx.fillStyle = '#2b0918';
+        ctx.lineWidth = 2.5;
+        ctx.shadowColor = '#ff3b5c';
+        ctx.shadowBlur = 14 * pulse;
+
+        ctx.beginPath();
+        for (let i = 0; i < 8; i += 1) {
+          const angle = (Math.PI * 2 * i) / 8;
+          const r = i % 2 === 0 ? outerRadius + 3 : outerRadius * 0.68;
+          const px = Math.cos(angle) * r;
+          const py = Math.sin(angle) * r;
+          if (i === 0) {
+            ctx.moveTo(px, py);
+          } else {
+            ctx.lineTo(px, py);
+          }
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing amber core eye
+        ctx.fillStyle = COLORS.NEON_AMBER;
+        ctx.shadowColor = COLORS.NEON_AMBER;
+        ctx.beginPath();
+        ctx.arc(0, 0, outerRadius * 0.34, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Neon plasma hazard barrier
+        const halfW = h.width * 0.5;
+        const halfH = h.height * 0.5;
+
+        ctx.fillStyle = '#290a1b';
+        ctx.strokeStyle = '#ff3b5c';
+        ctx.lineWidth = 2.5;
+        ctx.shadowColor = '#ff3b5c';
+        ctx.shadowBlur = 14 * pulse;
+        this.drawRoundedRect(-halfW, -halfH, h.width, h.height, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        // Inner high-energy plasma core strip
+        ctx.fillStyle = COLORS.NEON_AMBER;
+        ctx.shadowColor = COLORS.NEON_AMBER;
+        ctx.shadowBlur = 8;
+        if (h.width >= h.height) {
+          ctx.fillRect(-halfW + 6, -3, h.width - 12, 6);
+        } else {
+          ctx.fillRect(-3, -halfH + 6, 6, h.height - 12);
+        }
+      }
+
+      ctx.restore();
+    }
+  }
+
+  /**
    * Draw expanding shockwaves and floating score text after checkpoint collection.
    * @param {{ shockwaves?: Array<object>, floatingTexts?: Array<object> }} effects
    */
@@ -736,6 +846,18 @@ export class Renderer {
     ctx.save();
     ctx.translate(drawX, drawY);
     ctx.rotate(player.tiltAngle);
+
+    // Invulnerability / hit cooldown visual flicker and subtle warning ring
+    if (player.isInvulnerable()) {
+      ctx.globalAlpha = 0.55 + 0.35 * Math.sin(arenaTime * 26);
+      ctx.save();
+      ctx.strokeStyle = player.isStunned() ? '#ff3b5c' : COLORS.NEON_AMBER;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 28, 39, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Subtle thrust glow halo behind jetpack nozzle when thrusting
     if (player.isThrusting) {

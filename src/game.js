@@ -2,19 +2,27 @@ import {
   CHECKPOINT_CONFIG,
   GAME_CONFIG,
   GAME_STATES,
+  HAZARD_CONFIG,
   STARFIELD_LAYERS,
 } from './config.js';
 import { CheckpointManager } from './checkpoints.js';
+import { HazardManager } from './hazards.js';
 import { InputManager } from './input.js';
 import { LEVEL_1 } from './level1.js';
+import { LEVEL_2 } from './level2.js';
 import { Player } from './player.js';
 import { Renderer } from './renderer.js';
 import { UIManager } from './ui.js';
 
+const LEVELS = Object.freeze({
+  1: LEVEL_1,
+  2: LEVEL_2,
+});
+
 /**
- * Core Game controller for JETPACK RACE (Phase 05).
+ * Core Game controller for JETPACK RACE (Phase 06).
  * Orchestrates a single requestAnimationFrame loop, delta-time updates,
- * state transitions (loading, start, running, paused, completed), Level 1 flow, and rendering.
+ * Level 1 & Level 2 transitions, moving hazards, checkpoints/scoring, fuel, and rendering.
  */
 export class Game {
   /**
@@ -26,6 +34,7 @@ export class Game {
     this.input = new InputManager();
     this.player = new Player();
     this.checkpoints = new CheckpointManager(this.level.checkpoints);
+    this.hazards = new HazardManager(this.level.hazards ?? []);
     this.ui = new UIManager();
 
     this.state = GAME_STATES.LOADING;
@@ -48,12 +57,14 @@ export class Game {
     this.pauseGame = this.pauseGame.bind(this);
     this.resumeGame = this.resumeGame.bind(this);
     this.restartLevel = this.restartLevel.bind(this);
+    this.selectLevel = this.selectLevel.bind(this);
+    this.startNextLevel = this.startNextLevel.bind(this);
     this.dismissTutorial = this.dismissTutorial.bind(this);
     this.togglePause = this.togglePause.bind(this);
 
     this.player.reset(this.level.startPosition);
     this.bindEvents();
-    this.ui.setTutorialInstructions(this.level.tutorialInstructions);
+    this.applyLevelUI();
     this.ui.setLoadingProgress(0);
     this.ui.showStartScreen();
     this.syncHud();
@@ -107,6 +118,42 @@ export class Game {
     this.ui.onResume(this.resumeGame);
     this.ui.onRestart(this.restartLevel);
     this.ui.onDismissTutorial(this.dismissTutorial);
+    this.ui.onSelectLevel(this.selectLevel);
+    this.ui.onNextLevel(this.startNextLevel);
+  }
+
+  applyLevelUI() {
+    this.ui.setActiveLevelUI(
+      this.level.id,
+      this.level.hudPhaseLabel ?? this.level.name
+    );
+    this.ui.setTutorialInstructions(this.level.tutorialInstructions ?? []);
+  }
+
+  /**
+   * Switch active level configuration and preview arena on the start screen.
+   * @param {number} levelId
+   */
+  selectLevel(levelId) {
+    const nextLevel = LEVELS[levelId];
+    if (!nextLevel) {
+      return;
+    }
+
+    this.level = nextLevel;
+    this.player.reset(this.level.startPosition);
+    this.checkpoints.reset(this.level.checkpoints);
+    this.hazards.reset(this.level.hazards ?? []);
+    this.score = 0;
+    this.applyLevelUI();
+    this.syncHud();
+  }
+
+  startNextLevel() {
+    if (this.level.id === 1) {
+      this.selectLevel(2);
+      this.resetRunState();
+    }
   }
 
   dismissTutorial() {
@@ -144,6 +191,7 @@ export class Game {
   resetRunState() {
     this.player.reset(this.level.startPosition);
     this.checkpoints.reset(this.level.checkpoints);
+    this.hazards.reset(this.level.hazards ?? []);
     this.score = 0;
     this.notificationTimer = 0;
     this.finishWarningCooldown = 0;
@@ -154,8 +202,18 @@ export class Game {
     this.ui.hidePauseScreen();
     this.ui.hideCompleteScreen();
     this.ui.hideNotification();
+    this.ui.hideHazardFlash();
     this.ui.showHud();
-    this.ui.showTutorial();
+
+    if (
+      Array.isArray(this.level.tutorialInstructions) &&
+      this.level.tutorialInstructions.length > 0
+    ) {
+      this.ui.showTutorial();
+    } else {
+      this.ui.hideTutorial();
+    }
+
     this.syncHud();
   }
 
@@ -248,6 +306,7 @@ export class Game {
 
     if (this.state === GAME_STATES.COMPLETED) {
       this.checkpoints.updateAnimations(dt);
+      this.hazards.update(dt);
       return;
     }
 
@@ -257,6 +316,7 @@ export class Game {
     };
 
     this.updatePlayer(dt);
+    this.updateHazards(dt);
     this.updateCheckpoints(dt, prevPlayerCenter);
     this.checkFinishLine(dt);
     this.updateNotification(dt);
@@ -334,7 +394,41 @@ export class Game {
   }
 
   /**
-   * Check whether the player has reached the Level 1 finish line.
+   * Update moving hazards and handle player collision penalty with cooldown.
+   * @param {number} dt
+   */
+  updateHazards(dt) {
+    this.hazards.update(dt);
+
+    if (this.state !== GAME_STATES.RUNNING) {
+      return;
+    }
+
+    const hitHazard = this.hazards.checkPlayerCollision(this.player);
+    if (!hitHazard) {
+      return;
+    }
+
+    const penalty = hitHazard.penaltyPoints ?? HAZARD_CONFIG.penaltyPoints;
+    this.score = Math.max(0, this.score - penalty);
+
+    this.player.applyHazardHit(
+      {
+        x: hitHazard.x + hitHazard.width * 0.5,
+        y: hitHazard.y + hitHazard.height * 0.5,
+      },
+      HAZARD_CONFIG
+    );
+    this.hazards.spawnHitEffect(this.player.position.x, this.player.position.y);
+    this.syncHud();
+
+    this.ui.triggerHazardFlash();
+    this.notificationTimer = HAZARD_CONFIG.notificationDuration;
+    this.ui.showNotification(`HAZARD HIT! -${penalty} PTS`, 'warning');
+  }
+
+  /**
+   * Check whether the player has reached the level finish line.
    * Blocks completion until all checkpoints have been collected.
    * @param {number} dt
    */
@@ -357,7 +451,8 @@ export class Game {
         this.finishWarningCooldown = 2.0;
         this.notificationTimer = CHECKPOINT_CONFIG.NOTIFICATION_DURATION;
         this.ui.showNotification(
-          `COLLECT ALL CHECKPOINTS FIRST! (${remaining} LEFT)`
+          `COLLECT ALL CHECKPOINTS FIRST! (${remaining} LEFT)`,
+          'warning'
         );
       }
       return;
@@ -370,7 +465,14 @@ export class Game {
     this.state = GAME_STATES.COMPLETED;
     this.ui.hideNotification();
     this.ui.hideTutorial();
+    this.ui.hideHazardFlash();
     this.ui.showCompleteScreen({
+      eyebrow: this.level.completeEyebrow ?? 'TUTORIAL RACE CLEARED',
+      title: this.level.completeTitle ?? 'LEVEL 1 COMPLETE!',
+      subtitle:
+        this.level.completeSubtitle ??
+        'All checkpoints cleared and finish line crossed. Your orbital flight rig is race-ready.',
+      hasNextLevel: this.level.id === 1,
       score: this.score,
       fuelPercent: Math.round(this.player.getFuelRatio() * 100),
       collected: this.checkpoints.getCollectedCount(),
@@ -401,11 +503,14 @@ export class Game {
       stars: this.stars,
       arenaTime: this.arenaTime,
       gridOffset: this.gridOffset,
+      theme: this.level.theme ?? null,
       platforms: this.level.platforms,
       finishLine: this.level.finishLine,
       isFinishUnlocked: this.checkpoints.getRemainingCount() === 0,
       player: this.player,
       checkpoints: this.checkpoints.checkpoints,
+      hazards: this.hazards.hazards,
+      hazardParticles: this.hazards.particles,
       checkpointEffects: {
         shockwaves: this.checkpoints.shockwaves,
         particles: this.checkpoints.particles,
