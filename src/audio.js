@@ -99,26 +99,29 @@ export class SoundManager {
   setThrustActive(active) {
     const shouldPlay = Boolean(active) && this.enabled;
 
-    if (shouldPlay === this.isThrustSoundActive) {
+    if (shouldPlay && this.thrustNodes) {
+      return;
+    }
+    if (!shouldPlay && !this.thrustNodes && !this.isThrustSoundActive) {
       return;
     }
 
-    this.isThrustSoundActive = shouldPlay;
+    if (!shouldPlay) {
+      this.isThrustSoundActive = false;
+      this.stopThrustLoop();
+      return;
+    }
 
     if (!this.ctx || !this.masterGain) {
-      if (shouldPlay) {
-        this.unlock();
-      }
+      this.unlock();
       if (!this.ctx || !this.masterGain) {
+        this.isThrustSoundActive = false;
         return;
       }
     }
 
-    if (shouldPlay) {
-      this.startThrustLoop();
-    } else {
-      this.stopThrustLoop();
-    }
+    this.startThrustLoop();
+    this.isThrustSoundActive = Boolean(this.thrustNodes);
   }
 
   startThrustLoop() {
@@ -154,6 +157,18 @@ export class SoundManager {
       humOsc.connect(humGain);
       humGain.connect(gain);
       gain.connect(this.masterGain);
+
+      source.onended = () => {
+        try {
+          source.disconnect();
+          filter.disconnect();
+          humOsc.disconnect();
+          humGain.disconnect();
+          gain.disconnect();
+        } catch {
+          // Ignore cleanup errors on already-disconnected nodes
+        }
+      };
 
       source.start(now);
       humOsc.start(now);
@@ -217,6 +232,15 @@ export class SoundManager {
 
       osc.connect(gain);
       gain.connect(this.masterGain);
+
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          gain.disconnect();
+        } catch {
+          // Ignore cleanup errors on already-disconnected nodes
+        }
+      };
 
       osc.start(startTime);
       osc.stop(startTime + duration + 0.02);

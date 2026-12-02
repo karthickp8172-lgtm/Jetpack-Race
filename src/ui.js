@@ -70,6 +70,22 @@ export class UIManager {
     this.checkpointsRemaining = this.getElement('hud-checkpoints-remaining');
     this.notificationBanner = this.getElement('hud-notification');
     this.errorMessage = this.getElement('error-message');
+
+    this._listeners = [];
+    this._lastScore = null;
+    this._lastCollected = null;
+    this._lastTotal = null;
+    this._lastFuelWidth = null;
+    this._lastFuelPercent = null;
+    this._lastFuelMode = null;
+  }
+
+  /**
+   * Register a DOM event listener and track it for clean teardown.
+   */
+  bindListener(element, eventName, handler) {
+    element.addEventListener(eventName, handler);
+    this._listeners.push({ element, eventName, handler });
   }
 
   /**
@@ -307,6 +323,10 @@ export class UIManager {
    * @param {number} score
    */
   updateScore(score) {
+    if (this._lastScore === score) {
+      return;
+    }
+    this._lastScore = score;
     this.scoreValue.textContent = String(score);
   }
 
@@ -315,6 +335,12 @@ export class UIManager {
    * @param {number} total
    */
   updateCheckpoints(collected, total) {
+    if (this._lastCollected === collected && this._lastTotal === total) {
+      return;
+    }
+    this._lastCollected = collected;
+    this._lastTotal = total;
+
     const remaining = Math.max(0, total - collected);
     this.checkpointsCollected.textContent = String(collected);
     this.checkpointsTotal.textContent = String(total);
@@ -340,6 +366,7 @@ export class UIManager {
 
   /**
    * Smoothly update the fuel bar, percentage readout, and low/empty/recharge status.
+   * Uses dirty checking to avoid redundant DOM writes when fuel is unchanged.
    * @param {number} fuelRatio Normalized 0..1 fuel level
    * @param {{ isLow?: boolean, isEmpty?: boolean, isRecharging?: boolean }} [status]
    */
@@ -348,29 +375,48 @@ export class UIManager {
     const widthPercent = (clamped * 100).toFixed(2);
     const displayPercent = Math.round(clamped * 100);
 
-    this.fuelFill.style.width = `${widthPercent}%`;
-    this.fuelText.textContent = `${displayPercent}%`;
+    if (this._lastFuelWidth !== widthPercent) {
+      this._lastFuelWidth = widthPercent;
+      this.fuelFill.style.width = `${widthPercent}%`;
+    }
 
-    const progressBar = this.fuelFill.parentElement;
-    if (progressBar) {
-      progressBar.setAttribute('aria-valuenow', String(displayPercent));
+    if (this._lastFuelPercent !== displayPercent) {
+      this._lastFuelPercent = displayPercent;
+      this.fuelText.textContent = `${displayPercent}%`;
+
+      const progressBar = this.fuelFill.parentElement;
+      if (progressBar) {
+        progressBar.setAttribute('aria-valuenow', String(displayPercent));
+      }
     }
 
     const isEmpty = Boolean(status.isEmpty ?? clamped <= 0);
     const isLow = !isEmpty && Boolean(status.isLow);
     const isRecharging = !isEmpty && Boolean(status.isRecharging);
+    const mode = isEmpty
+      ? 'empty'
+      : isRecharging
+        ? 'recharging'
+        : isLow
+          ? 'low'
+          : 'normal';
 
-    this.fuelBadge.classList.toggle('is-empty', isEmpty);
-    this.fuelBadge.classList.toggle('is-low', isLow && !isRecharging);
-    this.fuelBadge.classList.toggle('is-recharging', isRecharging);
+    if (this._lastFuelMode === mode) {
+      return;
+    }
+    this._lastFuelMode = mode;
 
-    if (isEmpty) {
+    this.fuelBadge.classList.toggle('is-empty', mode === 'empty');
+    this.fuelBadge.classList.toggle('is-low', mode === 'low');
+    this.fuelBadge.classList.toggle('is-recharging', mode === 'recharging');
+
+    if (mode === 'empty') {
       this.fuelStatus.textContent = 'EMPTY FUEL';
       this.fuelStatus.classList.remove('hidden');
-    } else if (isRecharging) {
+    } else if (mode === 'recharging') {
       this.fuelStatus.textContent = 'REFILL';
       this.fuelStatus.classList.remove('hidden');
-    } else if (isLow) {
+    } else if (mode === 'low') {
       this.fuelStatus.textContent = 'LOW FUEL';
       this.fuelStatus.classList.remove('hidden');
     } else {
@@ -397,19 +443,19 @@ export class UIManager {
    * @param {() => void} handler
    */
   onStart(handler) {
-    this.startButton.addEventListener('click', handler);
-    this.playSelectedButton.addEventListener('click', handler);
+    this.bindListener(this.startButton, 'click', handler);
+    this.bindListener(this.playSelectedButton, 'click', handler);
   }
 
   /**
    * @param {() => void} handler
    */
   onSoundToggle(handler) {
-    this.soundToggleButton.addEventListener('click', () => {
+    this.bindListener(this.soundToggleButton, 'click', () => {
       this.soundToggleButton.blur();
       handler();
     });
-    this.hudSoundButton.addEventListener('click', () => {
+    this.bindListener(this.hudSoundButton, 'click', () => {
       this.hudSoundButton.blur();
       handler();
     });
@@ -420,11 +466,11 @@ export class UIManager {
    * @param {() => void} onClose
    */
   onLevelMenuToggle(onOpen, onClose) {
-    this.openLevelsButton.addEventListener('click', () => {
+    this.bindListener(this.openLevelsButton, 'click', () => {
       this.showLevelSelectView();
       onOpen?.();
     });
-    this.closeLevelsButton.addEventListener('click', () => {
+    this.bindListener(this.closeLevelsButton, 'click', () => {
       this.showMainMenuView();
       onClose?.();
     });
@@ -434,50 +480,50 @@ export class UIManager {
    * @param {() => void} handler
    */
   onPause(handler) {
-    this.pauseButton.addEventListener('click', handler);
+    this.bindListener(this.pauseButton, 'click', handler);
   }
 
   /**
    * @param {() => void} handler
    */
   onResume(handler) {
-    this.resumeButton.addEventListener('click', handler);
+    this.bindListener(this.resumeButton, 'click', handler);
   }
 
   /**
    * @param {() => void} handler
    */
   onRestart(handler) {
-    this.restartButton.addEventListener('click', handler);
-    this.pauseRestartButton.addEventListener('click', handler);
-    this.retryButton.addEventListener('click', handler);
+    this.bindListener(this.restartButton, 'click', handler);
+    this.bindListener(this.pauseRestartButton, 'click', handler);
+    this.bindListener(this.retryButton, 'click', handler);
   }
 
   /**
    * @param {() => void} handler
    */
   onMainMenu(handler) {
-    this.pauseMenuButton.addEventListener('click', handler);
-    this.completeMenuButton.addEventListener('click', handler);
-    this.gameOverMenuButton.addEventListener('click', handler);
+    this.bindListener(this.pauseMenuButton, 'click', handler);
+    this.bindListener(this.completeMenuButton, 'click', handler);
+    this.bindListener(this.gameOverMenuButton, 'click', handler);
   }
 
   /**
    * @param {() => void} handler
    */
   onDismissTutorial(handler) {
-    this.dismissTutorialButton.addEventListener('click', handler);
+    this.bindListener(this.dismissTutorialButton, 'click', handler);
   }
 
   /**
    * @param {(levelId: number) => void} handler
    */
   onSelectLevel(handler) {
-    this.selectLevel1Button.addEventListener('click', () => {
+    this.bindListener(this.selectLevel1Button, 'click', () => {
       this.selectLevel1Button.blur();
       handler(1);
     });
-    this.selectLevel2Button.addEventListener('click', () => {
+    this.bindListener(this.selectLevel2Button, 'click', () => {
       this.selectLevel2Button.blur();
       handler(2);
     });
@@ -487,6 +533,13 @@ export class UIManager {
    * @param {() => void} handler
    */
   onNextLevel(handler) {
-    this.nextLevelButton.addEventListener('click', handler);
+    this.bindListener(this.nextLevelButton, 'click', handler);
+  }
+
+  destroy() {
+    for (const { element, eventName, handler } of this._listeners) {
+      element.removeEventListener(eventName, handler);
+    }
+    this._listeners.length = 0;
   }
 }

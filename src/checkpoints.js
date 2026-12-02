@@ -99,28 +99,32 @@ export class CheckpointManager {
       const wave = this.shockwaves[i];
       wave.life += dt;
       if (wave.life >= wave.maxLife) {
-        this.shockwaves.splice(i, 1);
+        this.shockwaves[i] = this.shockwaves[this.shockwaves.length - 1];
+        this.shockwaves.pop();
       }
     }
 
+    const drag = Math.exp(-3.5 * dt);
     for (let i = this.particles.length - 1; i >= 0; i -= 1) {
       const p = this.particles[i];
       p.life += dt;
       if (p.life >= p.maxLife) {
-        this.particles.splice(i, 1);
+        this.particles[i] = this.particles[this.particles.length - 1];
+        this.particles.pop();
         continue;
       }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vx *= Math.exp(-3.5 * dt);
-      p.vy *= Math.exp(-3.5 * dt);
+      p.vx *= drag;
+      p.vy *= drag;
     }
 
     for (let i = this.floatingTexts.length - 1; i >= 0; i -= 1) {
       const ft = this.floatingTexts[i];
       ft.life += dt;
       if (ft.life >= ft.maxLife) {
-        this.floatingTexts.splice(i, 1);
+        this.floatingTexts[i] = this.floatingTexts[this.floatingTexts.length - 1];
+        this.floatingTexts.pop();
         continue;
       }
       ft.y += ft.vy * dt;

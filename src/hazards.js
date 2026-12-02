@@ -13,6 +13,7 @@ export class HazardManager {
     this.hazards = [];
     this.particles = [];
     this.shockwaves = [];
+    this._hitbox = { x: 0, y: 0, width: 0, height: 0 };
     this.reset(layout);
   }
 
@@ -73,24 +74,27 @@ export class HazardManager {
       h.y = centerY - h.height * 0.5;
     }
 
+    const drag = Math.exp(-4 * dt);
     for (let i = this.particles.length - 1; i >= 0; i -= 1) {
       const p = this.particles[i];
       p.life += dt;
       if (p.life >= p.maxLife) {
-        this.particles.splice(i, 1);
+        this.particles[i] = this.particles[this.particles.length - 1];
+        this.particles.pop();
         continue;
       }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vx *= Math.exp(-4 * dt);
-      p.vy *= Math.exp(-4 * dt);
+      p.vx *= drag;
+      p.vy *= drag;
     }
 
     for (let i = this.shockwaves.length - 1; i >= 0; i -= 1) {
       const wave = this.shockwaves[i];
       wave.life += dt;
       if (wave.life >= wave.maxLife) {
-        this.shockwaves.splice(i, 1);
+        this.shockwaves[i] = this.shockwaves[this.shockwaves.length - 1];
+        this.shockwaves.pop();
       }
     }
   }
@@ -106,13 +110,12 @@ export class HazardManager {
     }
 
     const inset = HAZARD_CONFIG.hitboxInset;
+    const hitbox = this._hitbox;
     for (const h of this.hazards) {
-      const hitbox = {
-        x: h.x + inset,
-        y: h.y + inset,
-        width: Math.max(8, h.width - inset * 2),
-        height: Math.max(8, h.height - inset * 2),
-      };
+      hitbox.x = h.x + inset;
+      hitbox.y = h.y + inset;
+      hitbox.width = Math.max(8, h.width - inset * 2);
+      hitbox.height = Math.max(8, h.height - inset * 2);
 
       if (player.intersects(hitbox)) {
         return h;

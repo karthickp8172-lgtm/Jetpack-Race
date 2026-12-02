@@ -158,6 +158,14 @@ export class Game {
    * @param {number} levelId
    */
   selectLevel(levelId, silent = false) {
+    if (
+      this.state !== GAME_STATES.LOADING &&
+      this.state !== GAME_STATES.MAIN_MENU &&
+      this.state !== GAME_STATES.LEVEL_COMPLETED
+    ) {
+      return;
+    }
+
     const nextLevel = LEVELS[levelId];
     if (!nextLevel) {
       return;
@@ -654,6 +662,7 @@ export class Game {
     if (this.unsubscribePauseKey) {
       this.unsubscribePauseKey();
     }
+    this.ui.destroy();
     this.input.destroy();
     this.sound.destroy();
   }

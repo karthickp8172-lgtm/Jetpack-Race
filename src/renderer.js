@@ -5,6 +5,20 @@ import {
   PLATFORM_CONFIG,
 } from './config.js';
 
+const BACKGROUND_STRUCTURES = Object.freeze([
+  Object.freeze({ x: 60, w: 68, h: 120 }),
+  Object.freeze({ x: 150, w: 44, h: 85 }),
+  Object.freeze({ x: 250, w: 90, h: 150 }),
+  Object.freeze({ x: 410, w: 54, h: 95 }),
+  Object.freeze({ x: 540, w: 110, h: 170 }),
+  Object.freeze({ x: 720, w: 64, h: 110 }),
+  Object.freeze({ x: 840, w: 96, h: 145 }),
+  Object.freeze({ x: 1010, w: 72, h: 130 }),
+  Object.freeze({ x: 1140, w: 86, h: 105 }),
+]);
+
+const FLOOR_ROW_OFFSETS = Object.freeze([0.08, 0.19, 0.34, 0.54, 0.78]);
+
 /**
  * Canvas 2D renderer for JETPACK RACE.
  * Handles responsive viewport sizing with DPR scaling while preserving
@@ -33,6 +47,12 @@ export class Renderer {
     this.offsetX = 0;
     this.offsetY = 0;
 
+    this.cachedBackdropKey = '';
+    this.cachedBackdropGrad = null;
+    this.cachedThemeKey = '';
+    this.cachedSkyGrad = null;
+    this.cachedFloorGrad = null;
+
     this.resize();
   }
 
@@ -52,6 +72,8 @@ export class Renderer {
       (this.viewportWidth - GAME_CONFIG.VIRTUAL_WIDTH * this.scale) * 0.5;
     this.offsetY =
       (this.viewportHeight - GAME_CONFIG.VIRTUAL_HEIGHT * this.scale) * 0.5;
+
+    this.cachedBackdropKey = '';
   }
 
   /**
@@ -109,12 +131,21 @@ export class Renderer {
 
   drawBackdropFill(theme) {
     const { ctx, viewportWidth, viewportHeight } = this;
-    const gradient = ctx.createLinearGradient(0, 0, 0, viewportHeight);
-    gradient.addColorStop(0, theme?.bgTop ?? COLORS.BG_TOP);
-    gradient.addColorStop(0.6, theme?.bgMid ?? COLORS.BG_MID);
-    gradient.addColorStop(1, theme?.bgBottom ?? COLORS.BG_BOTTOM);
+    const top = theme?.bgTop ?? COLORS.BG_TOP;
+    const mid = theme?.bgMid ?? COLORS.BG_MID;
+    const bottom = theme?.bgBottom ?? COLORS.BG_BOTTOM;
+    const key = `${viewportHeight}|${top}|${mid}|${bottom}`;
 
-    ctx.fillStyle = gradient;
+    if (this.cachedBackdropKey !== key || !this.cachedBackdropGrad) {
+      const gradient = ctx.createLinearGradient(0, 0, 0, viewportHeight);
+      gradient.addColorStop(0, top);
+      gradient.addColorStop(0.6, mid);
+      gradient.addColorStop(1, bottom);
+      this.cachedBackdropGrad = gradient;
+      this.cachedBackdropKey = key;
+    }
+
+    ctx.fillStyle = this.cachedBackdropGrad;
     ctx.fillRect(0, 0, viewportWidth, viewportHeight);
   }
 
@@ -122,12 +153,21 @@ export class Renderer {
     const { ctx } = this;
     const width = GAME_CONFIG.VIRTUAL_WIDTH;
     const height = GAME_CONFIG.VIRTUAL_HEIGHT;
+    const top = theme?.bgTop ?? COLORS.BG_TOP;
+    const mid = theme?.bgMid ?? COLORS.BG_MID;
+    const bottom = theme?.bgBottom ?? COLORS.BG_BOTTOM;
+    const themeKey = `${top}|${mid}|${bottom}`;
 
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
-    skyGrad.addColorStop(0, theme?.bgTop ?? COLORS.BG_TOP);
-    skyGrad.addColorStop(0.58, theme?.bgMid ?? COLORS.BG_MID);
-    skyGrad.addColorStop(1, theme?.bgBottom ?? COLORS.BG_BOTTOM);
-    ctx.fillStyle = skyGrad;
+    if (this.cachedThemeKey !== themeKey || !this.cachedSkyGrad) {
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
+      skyGrad.addColorStop(0, top);
+      skyGrad.addColorStop(0.58, mid);
+      skyGrad.addColorStop(1, bottom);
+      this.cachedSkyGrad = skyGrad;
+      this.cachedThemeKey = themeKey;
+    }
+
+    ctx.fillStyle = this.cachedSkyGrad;
     ctx.fillRect(0, 0, width, height);
 
     // Subtle pulsing neon nebulae
@@ -167,24 +207,25 @@ export class Renderer {
     for (const star of stars) {
       const twinkle =
         0.65 + 0.35 * Math.sin(arenaTime * star.twinkleSpeed + star.twinklePhase);
-      ctx.globalAlpha = star.alpha * twinkle;
+      const alpha = star.alpha * twinkle;
       ctx.fillStyle = star.color;
 
       // Soft neon halo + motion streak on brighter foreground stars
       if (star.speed > 50) {
-        ctx.save();
-        ctx.globalAlpha = star.alpha * twinkle * 0.25;
+        ctx.globalAlpha = alpha * 0.24;
         ctx.beginPath();
         ctx.arc(star.x, star.y, star.radius * 2.6, 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
 
+        ctx.globalAlpha = alpha;
         ctx.fillRect(
           star.x,
           star.y - star.radius * 0.4,
           star.radius * 5.2,
           star.radius * 0.8
         );
+      } else {
+        ctx.globalAlpha = alpha;
       }
 
       ctx.beginPath();
@@ -204,26 +245,15 @@ export class Renderer {
     const gridColor = theme?.gridLine ?? COLORS.GRID_LINE;
     const horizonColor = theme?.horizonColor ?? COLORS.NEON_MAGENTA;
 
-    // Distant futuristic arena towers / circuit silhouettes
+    // Distant futuristic arena towers batched into two fillStyle passes
     ctx.fillStyle = 'rgba(11, 18, 46, 0.9)';
-    const structures = [
-      { x: 60, w: 68, h: 120 },
-      { x: 150, w: 44, h: 85 },
-      { x: 250, w: 90, h: 150 },
-      { x: 410, w: 54, h: 95 },
-      { x: 540, w: 110, h: 170 },
-      { x: 720, w: 64, h: 110 },
-      { x: 840, w: 96, h: 145 },
-      { x: 1010, w: 72, h: 130 },
-      { x: 1140, w: 86, h: 105 },
-    ];
+    for (const s of BACKGROUND_STRUCTURES) {
+      ctx.fillRect(s.x, horizonY - s.h, s.w, s.h);
+    }
 
-    for (const s of structures) {
-      const y = horizonY - s.h;
-      ctx.fillRect(s.x, y, s.w, s.h);
-      ctx.fillStyle = towerAccent;
-      ctx.fillRect(s.x + 6, y + 10, s.w - 12, 3);
-      ctx.fillStyle = 'rgba(11, 18, 46, 0.9)';
+    ctx.fillStyle = towerAccent;
+    for (const s of BACKGROUND_STRUCTURES) {
+      ctx.fillRect(s.x + 6, horizonY - s.h + 10, s.w - 12, 3);
     }
 
     // Upper aerial racing lane guide lines
@@ -240,11 +270,14 @@ export class Renderer {
     }
     ctx.restore();
 
-    // Arena floor deck below horizon
-    const floorGrad = ctx.createLinearGradient(0, horizonY, 0, height);
-    floorGrad.addColorStop(0, 'rgba(20, 14, 52, 0.92)');
-    floorGrad.addColorStop(1, 'rgba(5, 7, 19, 0.98)');
-    ctx.fillStyle = floorGrad;
+    // Cached arena floor gradient below horizon
+    if (!this.cachedFloorGrad) {
+      const floorGrad = ctx.createLinearGradient(0, horizonY, 0, height);
+      floorGrad.addColorStop(0, 'rgba(20, 14, 52, 0.92)');
+      floorGrad.addColorStop(1, 'rgba(5, 7, 19, 0.98)');
+      this.cachedFloorGrad = floorGrad;
+    }
+    ctx.fillStyle = this.cachedFloorGrad;
     ctx.fillRect(0, horizonY, width, height - horizonY);
 
     // Scrolling perspective floor grid
@@ -262,8 +295,7 @@ export class Renderer {
       ctx.stroke();
     }
 
-    const rowOffsets = [0.08, 0.19, 0.34, 0.54, 0.78];
-    for (const ratio of rowOffsets) {
+    for (const ratio of FLOOR_ROW_OFFSETS) {
       const y = horizonY + (height - horizonY) * ratio;
       ctx.beginPath();
       ctx.moveTo(0, y);
@@ -813,7 +845,8 @@ export class Renderer {
   }
 
   /**
-   * Draw exhaust and movement trail particles.
+   * Draw exhaust and movement trail particles without per-particle shadowBlur overhead.
+   * Uses a two-pass soft glow halo + bright core for smooth 60fps desktop performance.
    * @param {Array<object>} particles
    */
   drawParticles(particles) {
@@ -827,12 +860,16 @@ export class Renderer {
       const progress = p.life / p.maxLife;
       const alpha = Math.max(0, 1 - progress);
       const radius = Math.max(0.5, p.radius * (1 - progress * 0.45));
+      const baseAlpha = alpha * (p.kind === 'exhaust' ? 0.9 : 0.72);
 
-      ctx.globalAlpha = alpha * (p.kind === 'exhaust' ? 0.9 : 0.7);
       ctx.fillStyle = p.color;
-      ctx.shadowColor = p.color;
-      ctx.shadowBlur = p.kind === 'exhaust' ? 10 : 8;
 
+      ctx.globalAlpha = baseAlpha * 0.26;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radius * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalAlpha = baseAlpha;
       ctx.beginPath();
       ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
       ctx.fill();
@@ -1042,20 +1079,22 @@ export class Renderer {
    */
   drawRoundedRect(x, y, width, height, radius) {
     const { ctx } = this;
+    const w = Math.max(0, width);
+    const h = Math.max(0, height);
     ctx.beginPath();
     if (typeof ctx.roundRect === 'function') {
-      ctx.roundRect(x, y, width, height, radius);
+      ctx.roundRect(x, y, w, h, radius);
       return;
     }
 
-    const r = Math.min(radius, width * 0.5, height * 0.5);
+    const r = Math.min(radius, w * 0.5, h * 0.5);
     ctx.moveTo(x + r, y);
-    ctx.lineTo(x + width - r, y);
-    ctx.quadraticCurveTo(x + width, y, x + width, y + r);
-    ctx.lineTo(x + width, y + height - r);
-    ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
-    ctx.lineTo(x + r, y + height);
-    ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
     ctx.lineTo(x, y + r);
     ctx.quadraticCurveTo(x, y, x + r, y);
     ctx.closePath();

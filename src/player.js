@@ -19,6 +19,13 @@ const DEFAULT_PLATFORMS = [
 
 const MAX_PARTICLES = 140;
 
+const EXHAUST_PALETTE = Object.freeze([
+  COLORS.THRUST_CORE,
+  COLORS.THRUST_ORANGE,
+  COLORS.NEON_AMBER,
+  COLORS.THRUST_BLUE,
+]);
+
 /**
  * Player entity for JETPACK RACE (Phase 02).
  * Implements delta-time flight physics, arena/platform boundary collisions,
@@ -37,6 +44,19 @@ export class Player {
       offsetY: 0,
       width: this.width,
       height: this.height,
+    };
+
+    this._bounds = {
+      x: 0,
+      y: 0,
+      width: this.width,
+      height: this.height,
+      left: 0,
+      right: 0,
+      top: 0,
+      bottom: 0,
+      centerX: 0,
+      centerY: 0,
     };
 
     this.position = {
@@ -115,18 +135,18 @@ export class Player {
     const halfW = this.collider.width * 0.5;
     const halfH = this.collider.height * 0.5;
 
-    return {
-      x: centerX - halfW,
-      y: centerY - halfH,
-      width: this.collider.width,
-      height: this.collider.height,
-      left: centerX - halfW,
-      right: centerX + halfW,
-      top: centerY - halfH,
-      bottom: centerY + halfH,
-      centerX,
-      centerY,
-    };
+    const b = this._bounds;
+    b.x = centerX - halfW;
+    b.y = centerY - halfH;
+    b.width = this.collider.width;
+    b.height = this.collider.height;
+    b.left = centerX - halfW;
+    b.right = centerX + halfW;
+    b.top = centerY - halfH;
+    b.bottom = centerY + halfH;
+    b.centerX = centerX;
+    b.centerY = centerY;
+    return b;
   }
 
   /**
@@ -385,7 +405,8 @@ export class Player {
 
   spawnExhaustParticle() {
     if (this.particles.length >= MAX_PARTICLES) {
-      this.particles.shift();
+      this.particles[0] = this.particles[this.particles.length - 1];
+      this.particles.pop();
     }
 
     // Nozzle local offset (-14, 27) rotated by tiltAngle
@@ -399,12 +420,6 @@ export class Player {
 
     const spread = (Math.random() - 0.5) * 110;
     const exhaustSpeed = 200 + Math.random() * 155;
-    const palette = [
-      COLORS.THRUST_CORE,
-      COLORS.THRUST_ORANGE,
-      COLORS.NEON_AMBER,
-      COLORS.THRUST_BLUE,
-    ];
 
     this.particles.push({
       x: worldX + (Math.random() - 0.5) * 7,
@@ -414,14 +429,15 @@ export class Player {
       radius: 2.0 + Math.random() * 3.1,
       life: 0,
       maxLife: 0.24 + Math.random() * 0.2,
-      color: palette[Math.floor(Math.random() * palette.length)],
+      color: EXHAUST_PALETTE[Math.floor(Math.random() * EXHAUST_PALETTE.length)],
       kind: 'exhaust',
     });
   }
 
   spawnMovementParticle() {
     if (this.particles.length >= MAX_PARTICLES) {
-      this.particles.shift();
+      this.particles[0] = this.particles[this.particles.length - 1];
+      this.particles.pop();
     }
 
     const color =
@@ -441,18 +457,22 @@ export class Player {
   }
 
   updateParticles(dt) {
+    const dragX = Math.exp(-3 * dt);
+    const dragY = Math.exp(-2 * dt);
+
     for (let i = this.particles.length - 1; i >= 0; i -= 1) {
       const p = this.particles[i];
       p.life += dt;
       if (p.life >= p.maxLife) {
-        this.particles.splice(i, 1);
+        this.particles[i] = this.particles[this.particles.length - 1];
+        this.particles.pop();
         continue;
       }
 
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vx *= Math.exp(-3 * dt);
-      p.vy *= Math.exp(-2 * dt);
+      p.vx *= dragX;
+      p.vy *= dragY;
     }
   }
 
