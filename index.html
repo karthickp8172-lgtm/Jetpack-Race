@@ -17,12 +17,13 @@
       <!-- Minimal In-Game HUD (shown once game starts) -->
       <header id="hud-overlay" class="hud-overlay hidden" aria-hidden="true">
         <div class="hud-left">
-          <div class="hud-badge">
+          <div id="hud-fuel-badge" class="hud-badge fuel-badge">
             <span class="hud-label">FUEL</span>
             <div class="fuel-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
               <div id="hud-fuel-fill" class="fuel-bar-fill"></div>
             </div>
             <span id="hud-fuel-text" class="hud-value">100%</span>
+            <span id="hud-fuel-status" class="fuel-status hidden" aria-live="polite"></span>
           </div>
 
           <div class="hud-badge">
@@ -78,10 +79,10 @@
         aria-labelledby="game-title"
       >
         <div class="panel start-panel">
-          <p class="eyebrow">NEON AERIAL CIRCUIT // PHASE 03</p>
+          <p class="eyebrow">NEON AERIAL CIRCUIT // PHASE 04</p>
           <h1 id="game-title" class="hero-title">JETPACK RACE</h1>
           <p class="subtitle">
-            Blast through the neon checkpoint rings across the orbital arena to rack up points.
+            Manage your jetpack fuel reserves, thread the neon checkpoint rings, and land on the launch pad to recharge.
           </p>
 
           <div id="loading-block" class="loading-block">

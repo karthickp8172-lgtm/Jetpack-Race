@@ -17,8 +17,10 @@ export class UIManager {
     this.pauseButton = this.getElement('btn-pause');
     this.resumeButton = this.getElement('btn-resume');
 
+    this.fuelBadge = this.getElement('hud-fuel-badge');
     this.fuelFill = this.getElement('hud-fuel-fill');
     this.fuelText = this.getElement('hud-fuel-text');
+    this.fuelStatus = this.getElement('hud-fuel-status');
     this.scoreValue = this.getElement('hud-score');
     this.checkpointsCollected = this.getElement('hud-checkpoints-collected');
     this.checkpointsTotal = this.getElement('hud-checkpoints-total');
@@ -130,17 +132,43 @@ export class UIManager {
   }
 
   /**
+   * Smoothly update the fuel bar, percentage readout, and low/empty/recharge status.
    * @param {number} fuelRatio Normalized 0..1 fuel level
+   * @param {{ isLow?: boolean, isEmpty?: boolean, isRecharging?: boolean }} [status]
    */
-  updateFuel(fuelRatio) {
+  updateFuel(fuelRatio, status = {}) {
     const clamped = Math.max(0, Math.min(1, fuelRatio));
-    const percent = Math.round(clamped * 100);
-    this.fuelFill.style.width = `${percent}%`;
-    this.fuelText.textContent = `${percent}%`;
+    const widthPercent = (clamped * 100).toFixed(2);
+    const displayPercent = Math.round(clamped * 100);
+
+    this.fuelFill.style.width = `${widthPercent}%`;
+    this.fuelText.textContent = `${displayPercent}%`;
 
     const progressBar = this.fuelFill.parentElement;
     if (progressBar) {
-      progressBar.setAttribute('aria-valuenow', String(percent));
+      progressBar.setAttribute('aria-valuenow', String(displayPercent));
+    }
+
+    const isEmpty = Boolean(status.isEmpty ?? clamped <= 0);
+    const isLow = !isEmpty && Boolean(status.isLow);
+    const isRecharging = !isEmpty && Boolean(status.isRecharging);
+
+    this.fuelBadge.classList.toggle('is-empty', isEmpty);
+    this.fuelBadge.classList.toggle('is-low', isLow && !isRecharging);
+    this.fuelBadge.classList.toggle('is-recharging', isRecharging);
+
+    if (isEmpty) {
+      this.fuelStatus.textContent = 'EMPTY FUEL';
+      this.fuelStatus.classList.remove('hidden');
+    } else if (isRecharging) {
+      this.fuelStatus.textContent = 'REFILL';
+      this.fuelStatus.classList.remove('hidden');
+    } else if (isLow) {
+      this.fuelStatus.textContent = 'LOW FUEL';
+      this.fuelStatus.classList.remove('hidden');
+    } else {
+      this.fuelStatus.textContent = '';
+      this.fuelStatus.classList.add('hidden');
     }
   }
 

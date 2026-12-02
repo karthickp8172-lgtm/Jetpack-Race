@@ -1,6 +1,7 @@
 import {
   ARENA_BOUNDS,
   COLORS,
+  FUEL_CONFIG,
   PLATFORM_CONFIG,
   PLAYER_CONFIG,
   PLAYER_PHYSICS,
@@ -38,8 +39,10 @@ export class Player {
       y: 0,
     };
 
-    this.maxFuel = PLAYER_CONFIG.MAX_FUEL;
-    this.fuel = PLAYER_CONFIG.MAX_FUEL;
+    this.maxFuel = FUEL_CONFIG.maxFuel;
+    this.fuel = this.maxFuel;
+    this.timeSinceThrust = 0;
+    this.isRechargingFuel = false;
 
     this.animTime = 0;
     this.hoverOffset = 0;
@@ -50,6 +53,7 @@ export class Player {
 
     this.isThrusting = false;
     this.isGrounded = true;
+    this.isOnStartingPlatform = true;
     this.isTouchingCeiling = false;
     this.isTouchingWall = false;
 
@@ -63,7 +67,10 @@ export class Player {
     this.position.y = PLAYER_CONFIG.START_Y;
     this.velocity.x = 0;
     this.velocity.y = 0;
+    this.maxFuel = FUEL_CONFIG.maxFuel;
     this.fuel = this.maxFuel;
+    this.timeSinceThrust = 0;
+    this.isRechargingFuel = false;
 
     this.animTime = 0;
     this.hoverOffset = 0;
@@ -74,6 +81,7 @@ export class Player {
 
     this.isThrusting = false;
     this.isGrounded = true;
+    this.isOnStartingPlatform = true;
     this.isTouchingCeiling = false;
     this.isTouchingWall = false;
 
@@ -142,11 +150,47 @@ export class Player {
 
     this.hoverOffset = 0;
 
-    const spaceThrust = Boolean(inputState?.thrust);
-    const upAssist = Boolean(inputState?.up) && !spaceThrust;
-    this.isThrusting = spaceThrust || upAssist;
+    const wantsSpaceThrust = Boolean(inputState?.thrust);
+    const wantsUpAssist = Boolean(inputState?.up) && !wantsSpaceThrust;
+    const hasFuel = this.fuel > 0;
 
-    // 1. Horizontal acceleration, momentum, and smooth friction deceleration
+    const applySpaceThrust = wantsSpaceThrust && hasFuel;
+    const applyUpAssist = wantsUpAssist && hasFuel;
+    this.isThrusting = applySpaceThrust || applyUpAssist;
+
+    // 1. Fuel consumption (only while thrusting) or starting-pad recharge
+    if (applySpaceThrust) {
+      this.fuel = Math.max(0, this.fuel - FUEL_CONFIG.burnRate * dt);
+      this.timeSinceThrust = 0;
+      this.isRechargingFuel = false;
+    } else if (applyUpAssist) {
+      this.fuel = Math.max(
+        0,
+        this.fuel - FUEL_CONFIG.burnRate * PLAYER_PHYSICS.upAssistFactor * dt
+      );
+      this.timeSinceThrust = 0;
+      this.isRechargingFuel = false;
+    } else {
+      this.timeSinceThrust += dt;
+      const canRecharge =
+        FUEL_CONFIG.regenEnabled &&
+        this.isGrounded &&
+        this.isOnStartingPlatform &&
+        this.fuel < this.maxFuel &&
+        this.timeSinceThrust >= FUEL_CONFIG.regenDelay;
+
+      if (canRecharge) {
+        this.fuel = Math.min(
+          this.maxFuel,
+          this.fuel + FUEL_CONFIG.platformRegenRate * dt
+        );
+        this.isRechargingFuel = this.fuel < this.maxFuel;
+      } else {
+        this.isRechargingFuel = false;
+      }
+    }
+
+    // 2. Horizontal acceleration, momentum, and smooth friction deceleration
     const horizontalInput = inputState?.horizontal ?? 0;
     if (horizontalInput !== 0) {
       this.velocity.x +=
@@ -163,12 +207,12 @@ export class Player {
       Math.min(PLAYER_PHYSICS.maximumSpeed, this.velocity.x)
     );
 
-    // 2. Vertical acceleration: gravity vs jetpack thrust
+    // 3. Vertical acceleration: gravity vs jetpack thrust (stops when fuel is 0)
     this.velocity.y += PLAYER_PHYSICS.gravity * dt;
 
-    if (spaceThrust) {
+    if (applySpaceThrust) {
       this.velocity.y -= PLAYER_PHYSICS.thrustPower * dt;
-    } else if (upAssist) {
+    } else if (applyUpAssist) {
       this.velocity.y -=
         PLAYER_PHYSICS.thrustPower * PLAYER_PHYSICS.upAssistFactor * dt;
     }
@@ -178,14 +222,14 @@ export class Player {
       Math.min(PLAYER_PHYSICS.maximumFallSpeed, this.velocity.y)
     );
 
-    // 3. Integrate position and resolve arena/platform boundaries
+    // 4. Integrate position and resolve arena/platform boundaries
     const prevBottom = this.position.y + this.halfHeight;
     this.position.x += this.velocity.x * dt;
     this.position.y += this.velocity.y * dt;
 
     this.resolveCollisions(prevBottom);
 
-    // 4. Update animation state & particles
+    // 5. Update animation state & particles
     this.updateAnimation(dt);
     this.emitParticles(dt);
     this.updateParticles(dt);
@@ -197,6 +241,7 @@ export class Player {
    */
   resolveCollisions(prevBottom) {
     this.isGrounded = false;
+    this.isOnStartingPlatform = false;
     this.isTouchingCeiling = false;
     this.isTouchingWall = false;
 
@@ -230,6 +275,7 @@ export class Player {
       this.position.y = PLATFORM_CONFIG.Y - this.halfHeight;
       this.velocity.y = 0;
       this.isGrounded = true;
+      this.isOnStartingPlatform = true;
     }
 
     // Arena ceiling boundary
@@ -374,5 +420,15 @@ export class Player {
       return 0;
     }
     return Math.max(0, Math.min(1, this.fuel / this.maxFuel));
+  }
+
+  isLowFuel() {
+    return (
+      this.fuel > 0 && this.getFuelRatio() <= FUEL_CONFIG.lowFuelThreshold
+    );
+  }
+
+  isOutOfFuel() {
+    return this.fuel <= 0;
   }
 }

@@ -11,9 +11,9 @@ import { Renderer } from './renderer.js';
 import { UIManager } from './ui.js';
 
 /**
- * Core Game controller for JETPACK RACE (Phase 03).
+ * Core Game controller for JETPACK RACE (Phase 04).
  * Orchestrates a single requestAnimationFrame loop, delta-time updates,
- * state transitions (loading, start, running, paused), checkpoints/scoring, and rendering.
+ * state transitions (loading, start, running, paused), fuel/HUD sync, checkpoints/scoring, and rendering.
  */
 export class Game {
   /**
@@ -52,8 +52,16 @@ export class Game {
     this.syncHud();
   }
 
+  syncFuelHud() {
+    this.ui.updateFuel(this.player.getFuelRatio(), {
+      isLow: this.player.isLowFuel(),
+      isEmpty: this.player.isOutOfFuel(),
+      isRecharging: this.player.isRechargingFuel,
+    });
+  }
+
   syncHud() {
-    this.ui.updateFuel(this.player.getFuelRatio());
+    this.syncFuelHud();
     this.ui.updateScore(this.score);
     this.ui.updateCheckpoints(
       this.checkpoints.getCollectedCount(),
@@ -243,6 +251,9 @@ export class Game {
       : { thrust: false, up: false, horizontal: 0 };
 
     this.player.update(dt, activeInput, isRunning);
+    if (isRunning) {
+      this.syncFuelHud();
+    }
   }
 
   /**

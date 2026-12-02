@@ -1,5 +1,5 @@
 /**
- * Central configuration and constants for JETPACK RACE (Phase 03).
+ * Central configuration and constants for JETPACK RACE (Phase 04).
  */
 
 export const GAME_CONFIG = Object.freeze({
@@ -89,12 +89,21 @@ export const PLAYER_PHYSICS = Object.freeze({
   maximumRiseSpeed: 540,
 });
 
+export const FUEL_CONFIG = Object.freeze({
+  maxFuel: 100,
+  burnRate: 18,
+  lowFuelThreshold: 0.25,
+  regenEnabled: true,
+  platformRegenRate: 28,
+  regenDelay: 1.0,
+});
+
 export const PLAYER_CONFIG = Object.freeze({
   WIDTH: 46,
   HEIGHT: 70,
   START_X: PLATFORM_CONFIG.X + PLATFORM_CONFIG.WIDTH * 0.5,
   START_Y: PLATFORM_CONFIG.Y - 70 * 0.5,
-  MAX_FUEL: 100,
+  MAX_FUEL: FUEL_CONFIG.maxFuel,
   IDLE_BOB_AMPLITUDE: 3.5,
   IDLE_BOB_SPEED: 3.2,
   MAX_TILT_ANGLE: 0.28,
