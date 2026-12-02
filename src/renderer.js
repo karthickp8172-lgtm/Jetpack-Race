@@ -249,11 +249,14 @@ export class Renderer {
     ctx.fillStyle = 'rgba(11, 18, 46, 0.9)';
     for (const s of BACKGROUND_STRUCTURES) {
       ctx.fillRect(s.x, horizonY - s.h, s.w, s.h);
+      ctx.fillRect(s.x + s.w * 0.5 - 2, horizonY - s.h - 14, 4, 14);
     }
 
     ctx.fillStyle = towerAccent;
     for (const s of BACKGROUND_STRUCTURES) {
       ctx.fillRect(s.x + 6, horizonY - s.h + 10, s.w - 12, 3);
+      ctx.fillRect(s.x + 10, horizonY - s.h + 22, s.w - 20, 2);
+      ctx.fillRect(s.x + s.w * 0.5 - 2, horizonY - s.h - 16, 4, 3);
     }
 
     // Upper aerial racing lane guide lines
@@ -563,6 +566,13 @@ export class Renderer {
         idx % 2 === 0 ? 'rgba(244, 247, 255, 0.85)' : 'rgba(0, 245, 255, 0.25)';
       ctx.fillRect(cx, y, Math.min(cell - 1, x + width + 4 - cx), 5);
     }
+
+    // Pulsing corner gate beacons
+    ctx.fillStyle = gateColor;
+    ctx.beginPath();
+    ctx.arc(x - 6, y + 8, 3.5 * pulse, 0, Math.PI * 2);
+    ctx.arc(x + width + 6, y + 8, 3.5 * pulse, 0, Math.PI * 2);
+    ctx.fill();
 
     // Gate status label
     ctx.shadowBlur = 0;
