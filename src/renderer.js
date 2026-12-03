@@ -590,7 +590,8 @@ export class Renderer {
   }
 
   /**
-   * Draw futuristic neon checkpoint rings (distinct states for active vs. collected).
+   * Draw futuristic neon checkpoint rings (distinct states for active vs. collected)
+   * without per-frame gradient or shadowBlur overhead.
    * @param {Array<object>} checkpoints
    */
   drawCheckpoints(checkpoints) {
@@ -599,6 +600,7 @@ export class Renderer {
     }
 
     const { ctx } = this;
+    let foundNextTarget = false;
 
     for (const cp of checkpoints) {
       ctx.save();
@@ -607,32 +609,32 @@ export class Renderer {
       if (cp.collected) {
         const popScale =
           cp.collectProgress < 1
-            ? 1 + Math.sin(cp.collectProgress * Math.PI) * 0.22
+            ? 1 + Math.sin(cp.collectProgress * Math.PI) * 0.24
             : 1;
         ctx.scale(popScale, popScale);
 
-        // Collected state: muted emerald ring with checkmark
-        ctx.strokeStyle = 'rgba(57, 255, 20, 0.28)';
-        ctx.lineWidth = 3;
-        ctx.setLineDash([8, 8]);
+        // Collected state: calm translucent emerald ring with crisp checkmark
+        ctx.fillStyle = 'rgba(57, 255, 20, 0.06)';
+        ctx.beginPath();
+        ctx.arc(0, 0, cp.radius - 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(57, 255, 20, 0.26)';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([7, 7]);
         ctx.beginPath();
         ctx.arc(0, 0, cp.radius, cp.rotation, cp.rotation + Math.PI * 2);
         ctx.stroke();
-
         ctx.setLineDash([]);
-        ctx.fillStyle = 'rgba(57, 255, 20, 0.08)';
-        ctx.beginPath();
-        ctx.arc(0, 0, cp.radius - 4, 0, Math.PI * 2);
-        ctx.fill();
 
         // Crisp neon checkmark
-        ctx.strokeStyle = 'rgba(57, 255, 20, 0.72)';
-        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = 'rgba(57, 255, 20, 0.78)';
+        ctx.lineWidth = 3.2;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.beginPath();
-        ctx.moveTo(-11, 1);
-        ctx.lineTo(-3, 9);
+        ctx.moveTo(-10, 1);
+        ctx.lineTo(-2, 9);
         ctx.lineTo(12, -8);
         ctx.stroke();
 
@@ -640,56 +642,92 @@ export class Renderer {
         continue;
       }
 
-      const pulse = 0.78 + 0.22 * Math.sin(cp.animTime * 4.2);
+      const isNextTarget = !foundNextTarget;
+      foundNextTarget = true;
 
-      // Soft interior energy portal glow
-      const portalGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, cp.radius);
-      portalGrad.addColorStop(0, 'rgba(0, 245, 255, 0.04)');
-      portalGrad.addColorStop(0.72, 'rgba(0, 245, 255, 0.14)');
-      portalGrad.addColorStop(1, 'rgba(255, 43, 214, 0.22)');
-      ctx.fillStyle = portalGrad;
+      const pulse = 0.76 + 0.24 * Math.sin(cp.animTime * 4.2);
+      const breathScale = 1 + 0.025 * Math.sin(cp.animTime * 3.1);
+      ctx.scale(breathScale, breathScale);
+
+      // Soft interior energy portal tint (lightweight layered circles)
+      ctx.fillStyle = `rgba(0, 245, 255, ${0.07 * pulse})`;
       ctx.beginPath();
-      ctx.arc(0, 0, cp.radius, 0, Math.PI * 2);
+      ctx.arc(0, 0, cp.radius - 2, 0, Math.PI * 2);
       ctx.fill();
 
-      // Rotating segmented outer cyber-ring
+      // Outer layered neon glow rings (fast alternative to shadowBlur)
+      ctx.strokeStyle = `rgba(0, 245, 255, ${0.14 * pulse})`;
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.arc(0, 0, cp.radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(0, 245, 255, ${0.32 * pulse})`;
+      ctx.lineWidth = 8.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, cp.radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Rotating segmented outer cyber-ring (clockwise)
       ctx.save();
       ctx.rotate(cp.rotation);
-      ctx.strokeStyle = COLORS.NEON_MAGENTA;
-      ctx.lineWidth = 3;
-      ctx.shadowColor = COLORS.NEON_MAGENTA;
-      ctx.shadowBlur = 12 * pulse;
+      ctx.strokeStyle = isNextTarget ? COLORS.NEON_AMBER : COLORS.NEON_MAGENTA;
+      ctx.lineWidth = 2.8;
       for (let i = 0; i < 4; i += 1) {
-        const start = i * (Math.PI * 0.5) + 0.14;
-        const end = start + Math.PI * 0.28;
+        const start = i * (Math.PI * 0.5) + 0.16;
+        const end = start + Math.PI * 0.26;
         ctx.beginPath();
         ctx.arc(0, 0, cp.radius + 7, start, end);
         ctx.stroke();
       }
+
+      // Highlight nodes on outer cyber-ring
+      ctx.fillStyle = isNextTarget ? COLORS.NEON_AMBER : COLORS.NEON_MAGENTA;
+      for (let i = 0; i < 4; i += 1) {
+        const nodeAngle = i * (Math.PI * 0.5) + 0.16;
+        ctx.beginPath();
+        ctx.arc(
+          Math.cos(nodeAngle) * (cp.radius + 7),
+          Math.sin(nodeAngle) * (cp.radius + 7),
+          2.2,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Counter-rotating inner holographic reticle ring
+      ctx.save();
+      ctx.rotate(-cp.rotation * 0.7);
+      ctx.strokeStyle = `rgba(0, 245, 255, ${0.42 * pulse})`;
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 8]);
+      ctx.beginPath();
+      ctx.arc(0, 0, cp.radius - 9, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
       ctx.restore();
 
       // Main glowing cyan checkpoint ring
       ctx.strokeStyle = COLORS.NEON_CYAN;
-      ctx.lineWidth = 5;
-      ctx.shadowColor = COLORS.NEON_CYAN;
-      ctx.shadowBlur = 18 * pulse;
+      ctx.lineWidth = 4.5;
       ctx.beginPath();
       ctx.arc(0, 0, cp.radius, 0, Math.PI * 2);
       ctx.stroke();
 
       // Bright inner edge highlight
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = 'rgba(244, 247, 255, 0.75)';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(244, 247, 255, 0.85)';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(0, 0, cp.radius - 3.5, 0, Math.PI * 2);
+      ctx.arc(0, 0, cp.radius - 3, 0, Math.PI * 2);
       ctx.stroke();
 
       // Checkpoint number & point tag
       ctx.font = '700 13px "Cascadia Code", Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = 'rgba(244, 247, 255, 0.92)';
+      ctx.fillStyle = 'rgba(244, 247, 255, 0.94)';
       ctx.fillText(String(cp.order).padStart(2, '0'), 0, -5);
 
       ctx.font = '700 10px "Cascadia Code", Consolas, monospace';

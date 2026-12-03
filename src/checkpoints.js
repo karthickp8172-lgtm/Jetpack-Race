@@ -1,5 +1,12 @@
 import { CHECKPOINT_CONFIG, COLORS } from './config.js';
 
+const COLLECTION_PALETTE = Object.freeze([
+  COLORS.NEON_LIME,
+  COLORS.NEON_CYAN,
+  COLORS.NEON_AMBER,
+  COLORS.WHITE,
+]);
+
 /**
  * Shortest distance squared from point (px, py) to line segment (ax, ay)-(bx, by).
  * Used for swept collision checks so fast-moving players never tunnel through rings.
@@ -190,22 +197,29 @@ export class CheckpointManager {
       }
     );
 
-    const particleCount = 28;
+    const particleCount = 30;
     for (let i = 0; i < particleCount; i += 1) {
-      const angle = (Math.PI * 2 * i) / particleCount + (Math.random() - 0.5) * 0.25;
-      const speed = 120 + Math.random() * 170;
+      const angle = (Math.PI * 2 * i) / particleCount + (Math.random() - 0.5) * 0.28;
+      const isOuterBurst = i % 3 !== 0;
+      const speed = isOuterBurst
+        ? 135 + Math.random() * 175
+        : 65 + Math.random() * 85;
       const color =
-        i % 2 === 0 ? COLORS.NEON_LIME : COLORS.NEON_CYAN;
+        COLLECTION_PALETTE[i % COLLECTION_PALETTE.length];
 
       this.particles.push({
         x: checkpoint.x + Math.cos(angle) * checkpoint.radius * 0.85,
         y: checkpoint.y + Math.sin(angle) * checkpoint.radius * 0.85,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        radius: 2.2 + Math.random() * 2.4,
+        radius: isOuterBurst ? 2.0 + Math.random() * 2.2 : 1.5 + Math.random() * 1.4,
+        grow: isOuterBurst ? -0.45 : -0.25,
         life: 0,
-        maxLife: 0.42 + Math.random() * 0.22,
+        maxLife: isOuterBurst
+          ? 0.36 + Math.random() * 0.2
+          : 0.45 + Math.random() * 0.22,
         color,
+        kind: 'exhaust',
       });
     }
 

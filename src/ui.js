@@ -354,6 +354,8 @@ export class UIManager {
   showNotification(message, variant = 'info') {
     this.notificationBanner.textContent = message;
     this.notificationBanner.classList.toggle('is-warning', variant === 'warning');
+    this.notificationBanner.classList.add('hidden');
+    void this.notificationBanner.offsetWidth;
     this.notificationBanner.classList.remove('hidden');
     this.notificationBanner.setAttribute('aria-hidden', 'false');
   }
