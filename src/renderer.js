@@ -856,7 +856,7 @@ export class Renderer {
 
   /**
    * Draw exhaust and movement trail particles without per-particle shadowBlur overhead.
-   * Uses a two-pass soft glow halo + bright core for smooth 60fps desktop performance.
+   * Uses additive blending and a two-pass halo + core for smooth 60fps glow.
    * @param {Array<object>} particles
    */
   drawParticles(particles) {
@@ -866,15 +866,18 @@ export class Renderer {
 
     const { ctx } = this;
     ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     for (const p of particles) {
-      const progress = p.life / p.maxLife;
-      const alpha = Math.max(0, 1 - progress);
-      const radius = Math.max(0.5, p.radius * (1 - progress * 0.45));
-      const baseAlpha = alpha * (p.kind === 'exhaust' ? 0.9 : 0.72);
+      const progress = Math.min(1, p.life / p.maxLife);
+      const fade = 1 - progress;
+      const alpha = fade * (0.45 + 0.55 * fade);
+      const sizeScale = Math.max(0.25, 1 + (p.grow ?? -0.45) * progress);
+      const radius = Math.max(0.5, p.radius * sizeScale);
+      const baseAlpha = alpha * (p.kind === 'exhaust' ? 0.85 : 0.68);
 
       ctx.fillStyle = p.color;
 
-      ctx.globalAlpha = baseAlpha * 0.26;
+      ctx.globalAlpha = baseAlpha * 0.25;
       ctx.beginPath();
       ctx.arc(p.x, p.y, radius * 2.1, 0, Math.PI * 2);
       ctx.fill();
@@ -912,6 +915,7 @@ export class Renderer {
     }
     const altitude = Math.max(0, shadowY - (drawY + player.halfHeight));
     const shadowFactor = Math.max(0.25, 1 - altitude / 420);
+    const thrustGlow = player.thrustBlend ?? (player.isThrusting ? 1 : 0);
 
     ctx.save();
     ctx.fillStyle = `rgba(0, 245, 255, ${0.28 * shadowFactor})`;
@@ -926,6 +930,23 @@ export class Renderer {
       Math.PI * 2
     );
     ctx.fill();
+
+    // Subtle warm exhaust light splash on surface beneath racer when thrusting low
+    if (thrustGlow > 0.05 && altitude < 160) {
+      const splashFactor = (1 - altitude / 160) * thrustGlow;
+      ctx.fillStyle = `rgba(255, 140, 24, ${0.24 * splashFactor})`;
+      ctx.beginPath();
+      ctx.ellipse(
+        drawX - 10,
+        shadowY,
+        30 * (0.7 + 0.5 * splashFactor),
+        5.5,
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
     ctx.restore();
 
     ctx.save();
@@ -945,7 +966,6 @@ export class Renderer {
     }
 
     // Subtle character glow & thruster halo while jetpack thrust is active
-    const thrustGlow = player.thrustBlend ?? (player.isThrusting ? 1 : 0);
     if (thrustGlow > 0.02) {
       ctx.save();
       ctx.globalAlpha *= thrustGlow;

@@ -17,13 +17,13 @@ const DEFAULT_PLATFORMS = [
   },
 ];
 
-const MAX_PARTICLES = 140;
+const MAX_PARTICLES = 160;
 
 const EXHAUST_PALETTE = Object.freeze([
-  COLORS.THRUST_CORE,
+  COLORS.THRUST_BLUE,
+  COLORS.NEON_CYAN,
   COLORS.THRUST_ORANGE,
   COLORS.NEON_AMBER,
-  COLORS.THRUST_BLUE,
 ]);
 
 /**
@@ -89,6 +89,7 @@ export class Player {
     this.backLegAngle = 0;
     this.armAngle = 0;
     this.thrustBlend = 0;
+    this.thrustIntensity = 0;
     this.fallBlend = 0;
     this.animationState = 'idle';
 
@@ -124,6 +125,7 @@ export class Player {
     this.backLegAngle = 0;
     this.armAngle = 0;
     this.thrustBlend = 0;
+    this.thrustIntensity = 0;
     this.fallBlend = 0;
     this.animationState = 'idle';
 
@@ -195,6 +197,7 @@ export class Player {
 
     if (!isSimulatingPhysics) {
       this.isThrusting = false;
+      this.thrustIntensity = 0;
       this.animationState = 'idle';
       this.hoverOffset =
         Math.sin(this.animTime * PLAYER_CONFIG.IDLE_BOB_SPEED) *
@@ -233,6 +236,17 @@ export class Player {
     const applySpaceThrust = wantsSpaceThrust && hasFuel;
     const applyUpAssist = wantsUpAssist && hasFuel;
     this.isThrusting = applySpaceThrust || applyUpAssist;
+    const targetThrustIntensity = applySpaceThrust
+      ? 1
+      : applyUpAssist
+        ? PLAYER_PHYSICS.upAssistFactor
+        : 0;
+    this.thrustIntensity = damp(
+      this.thrustIntensity,
+      this.isThrusting ? targetThrustIntensity : 0,
+      18,
+      dt
+    );
 
     // 1. Fuel consumption (only while thrusting) or starting-pad recharge
     if (applySpaceThrust) {
@@ -447,12 +461,14 @@ export class Player {
   }
 
   emitParticles(dt) {
-    // Exhaust particles when thrust is active
+    // Generate exhaust particles only while thrust is active, scaled by thrust intensity
     if (this.isThrusting) {
-      this.exhaustAccumulator += dt * 95;
+      const intensity = Math.max(0.35, this.thrustIntensity);
+      const emissionRate = 55 + 65 * intensity;
+      this.exhaustAccumulator += dt * emissionRate;
       while (this.exhaustAccumulator >= 1) {
         this.exhaustAccumulator -= 1;
-        this.spawnExhaustParticle();
+        this.spawnExhaustParticle(intensity);
       }
     } else {
       this.exhaustAccumulator = 0;
@@ -472,32 +488,39 @@ export class Player {
     }
   }
 
-  spawnExhaustParticle() {
+  spawnExhaustParticle(intensity = 1) {
     if (this.particles.length >= MAX_PARTICLES) {
       this.particles[0] = this.particles[this.particles.length - 1];
       this.particles.pop();
     }
 
-    // Nozzle local offset (-14, 27) rotated by tiltAngle
+    // Nozzle local offset (-14, 27 + breathingOffset) rotated by tiltAngle
     const cos = Math.cos(this.tiltAngle);
     const sin = Math.sin(this.tiltAngle);
     const localX = -14;
-    const localY = 27;
+    const localY = 27 + this.breathingOffset;
 
     const worldX = this.position.x + localX * cos - localY * sin;
-    const worldY = this.position.y + localX * sin + localY * cos;
+    const worldY =
+      this.position.y + this.hoverOffset + localX * sin + localY * cos;
 
-    const spread = (Math.random() - 0.5) * 110;
-    const exhaustSpeed = 200 + Math.random() * 155;
+    const spread = (Math.random() - 0.5) * (85 + 45 * intensity);
+    const exhaustSpeed = (180 + Math.random() * 170) * (0.75 + 0.35 * intensity);
+    const isSpark = Math.random() < 0.35;
 
     this.particles.push({
       x: worldX + (Math.random() - 0.5) * 7,
       y: worldY,
       vx: this.velocity.x * 0.25 - sin * exhaustSpeed + spread,
-      vy: Math.max(90, cos * exhaustSpeed + this.velocity.y * 0.2),
-      radius: 2.0 + Math.random() * 3.1,
+      vy: Math.max(95, cos * exhaustSpeed + this.velocity.y * 0.2),
+      radius: isSpark
+        ? 1.5 + Math.random() * 1.6
+        : (2.6 + Math.random() * 2.8) * (0.8 + 0.3 * intensity),
+      grow: isSpark ? -0.35 : 0.45,
       life: 0,
-      maxLife: 0.24 + Math.random() * 0.2,
+      maxLife: isSpark
+        ? 0.18 + Math.random() * 0.16
+        : 0.26 + Math.random() * 0.24,
       color: EXHAUST_PALETTE[Math.floor(Math.random() * EXHAUST_PALETTE.length)],
       kind: 'exhaust',
     });
