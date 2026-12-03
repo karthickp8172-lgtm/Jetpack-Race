@@ -374,12 +374,12 @@ export class UIManager {
    */
   updateFuel(fuelRatio, status = {}) {
     const clamped = Math.max(0, Math.min(1, fuelRatio));
-    const widthPercent = (clamped * 100).toFixed(2);
+    const scaleValue = clamped.toFixed(4);
     const displayPercent = Math.round(clamped * 100);
 
-    if (this._lastFuelWidth !== widthPercent) {
-      this._lastFuelWidth = widthPercent;
-      this.fuelFill.style.width = `${widthPercent}%`;
+    if (this._lastFuelWidth !== scaleValue) {
+      this._lastFuelWidth = scaleValue;
+      this.fuelFill.style.transform = `scaleX(${scaleValue})`;
     }
 
     if (this._lastFuelPercent !== displayPercent) {
@@ -401,7 +401,9 @@ export class UIManager {
         ? 'recharging'
         : isLow
           ? 'low'
-          : 'normal';
+          : clamped > 0.55
+            ? 'sufficient'
+            : 'medium';
 
     if (this._lastFuelMode === mode) {
       return;
@@ -411,6 +413,8 @@ export class UIManager {
     this.fuelBadge.classList.toggle('is-empty', mode === 'empty');
     this.fuelBadge.classList.toggle('is-low', mode === 'low');
     this.fuelBadge.classList.toggle('is-recharging', mode === 'recharging');
+    this.fuelBadge.classList.toggle('is-sufficient', mode === 'sufficient');
+    this.fuelBadge.classList.toggle('is-medium', mode === 'medium');
 
     if (mode === 'empty') {
       this.fuelStatus.textContent = 'EMPTY FUEL';
