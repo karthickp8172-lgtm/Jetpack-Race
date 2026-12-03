@@ -5,18 +5,44 @@ import {
   PLATFORM_CONFIG,
 } from './config.js';
 
-const BACKGROUND_STRUCTURES = Object.freeze([
-  Object.freeze({ x: 60, w: 68, h: 120 }),
-  Object.freeze({ x: 150, w: 44, h: 85 }),
-  Object.freeze({ x: 250, w: 90, h: 150 }),
-  Object.freeze({ x: 410, w: 54, h: 95 }),
-  Object.freeze({ x: 540, w: 110, h: 170 }),
-  Object.freeze({ x: 720, w: 64, h: 110 }),
-  Object.freeze({ x: 840, w: 96, h: 145 }),
-  Object.freeze({ x: 1010, w: 72, h: 130 }),
-  Object.freeze({ x: 1140, w: 86, h: 105 }),
+const FAR_PARALLAX_SPAN = 1600;
+const MID_PARALLAX_SPAN = 1440;
+
+const FAR_SKYWAY_SILHOUETTES = Object.freeze([
+  Object.freeze({ x: 30, w: 120, h: 165, capW: 64 }),
+  Object.freeze({ x: 210, w: 92, h: 215, capW: 40 }),
+  Object.freeze({ x: 380, w: 150, h: 145, capW: 96 }),
+  Object.freeze({ x: 600, w: 110, h: 235, capW: 48 }),
+  Object.freeze({ x: 790, w: 165, h: 175, capW: 105 }),
+  Object.freeze({ x: 1030, w: 96, h: 225, capW: 42 }),
+  Object.freeze({ x: 1210, w: 145, h: 155, capW: 86 }),
+  Object.freeze({ x: 1420, w: 115, h: 195, capW: 52 }),
 ]);
 
+const FAR_CANYON_PEAKS = Object.freeze([
+  Object.freeze({ x: 0, w: 260, h: 185, peakOffset: 0.42 }),
+  Object.freeze({ x: 210, w: 280, h: 235, peakOffset: 0.56 }),
+  Object.freeze({ x: 430, w: 240, h: 165, peakOffset: 0.35 }),
+  Object.freeze({ x: 620, w: 310, h: 255, peakOffset: 0.48 }),
+  Object.freeze({ x: 870, w: 250, h: 195, peakOffset: 0.62 }),
+  Object.freeze({ x: 1070, w: 300, h: 240, peakOffset: 0.44 }),
+  Object.freeze({ x: 1320, w: 280, h: 175, peakOffset: 0.52 }),
+]);
+
+const BACKGROUND_STRUCTURES = Object.freeze([
+  Object.freeze({ x: 40, w: 68, h: 120, hasBeacon: true }),
+  Object.freeze({ x: 160, w: 46, h: 86, hasBeacon: false }),
+  Object.freeze({ x: 270, w: 92, h: 152, hasBeacon: true }),
+  Object.freeze({ x: 430, w: 56, h: 98, hasBeacon: false }),
+  Object.freeze({ x: 560, w: 112, h: 172, hasBeacon: true }),
+  Object.freeze({ x: 740, w: 66, h: 114, hasBeacon: false }),
+  Object.freeze({ x: 860, w: 96, h: 146, hasBeacon: true }),
+  Object.freeze({ x: 1030, w: 72, h: 132, hasBeacon: false }),
+  Object.freeze({ x: 1160, w: 88, h: 108, hasBeacon: true }),
+  Object.freeze({ x: 1300, w: 64, h: 126, hasBeacon: false }),
+]);
+
+const AERIAL_LANE_Y = Object.freeze([140, 260, 380]);
 const FLOOR_ROW_OFFSETS = Object.freeze([0.08, 0.19, 0.34, 0.54, 0.78]);
 
 /**
@@ -51,14 +77,18 @@ export class Renderer {
     this.cachedBackdropGrad = null;
     this.cachedThemeKey = '';
     this.cachedSkyGrad = null;
+    this.cachedPrimaryNebulaGrad = null;
+    this.cachedSecondaryNebulaGrad = null;
+    this.cachedHorizonHazeGrad = null;
+    this.cachedCelestialGrad = null;
     this.cachedFloorGrad = null;
 
     this.resize();
   }
 
   resize() {
-    this.viewportWidth = Math.max(1, window.innerWidth);
-    this.viewportHeight = Math.max(1, window.innerHeight);
+    this.viewportWidth = Math.max(1, this.canvas.clientWidth || window.innerWidth);
+    this.viewportHeight = Math.max(1, this.canvas.clientHeight || window.innerHeight);
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     this.canvas.width = Math.floor(this.viewportWidth * this.dpr);
@@ -149,57 +179,149 @@ export class Renderer {
     ctx.fillRect(0, 0, viewportWidth, viewportHeight);
   }
 
+  /**
+   * Build and cache virtual-coordinate gradients once per active level theme.
+   * Prevents per-frame gradient allocation.
+   * @param {object | null | undefined} theme
+   */
+  ensureThemeCaches(theme) {
+    const { ctx } = this;
+    const width = GAME_CONFIG.VIRTUAL_WIDTH;
+    const height = GAME_CONFIG.VIRTUAL_HEIGHT;
+    const horizonY = 470;
+
+    const top = theme?.bgTop ?? COLORS.BG_TOP;
+    const mid = theme?.bgMid ?? COLORS.BG_MID;
+    const bottom = theme?.bgBottom ?? COLORS.BG_BOTTOM;
+    const primaryRgb = theme?.nebulaPrimary ?? '0, 245, 255';
+    const secondaryRgb = theme?.nebulaSecondary ?? '255, 43, 214';
+    const horizonGlowRgb = theme?.horizonGlowRgb ?? primaryRgb;
+    const celestialColor = theme?.celestialColor ?? primaryRgb;
+    const floorTop = theme?.floorTop ?? 'rgba(20, 14, 52, 0.92)';
+    const floorBottom = theme?.floorBottom ?? 'rgba(5, 7, 19, 0.98)';
+
+    const themeKey = [
+      top,
+      mid,
+      bottom,
+      primaryRgb,
+      secondaryRgb,
+      horizonGlowRgb,
+      celestialColor,
+      floorTop,
+      floorBottom,
+    ].join('|');
+
+    if (this.cachedThemeKey === themeKey && this.cachedSkyGrad) {
+      return;
+    }
+
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
+    skyGrad.addColorStop(0, top);
+    skyGrad.addColorStop(0.58, mid);
+    skyGrad.addColorStop(1, bottom);
+    this.cachedSkyGrad = skyGrad;
+
+    const primaryNebula = ctx.createRadialGradient(
+      width * 0.26,
+      height * 0.28,
+      20,
+      width * 0.26,
+      height * 0.28,
+      380
+    );
+    primaryNebula.addColorStop(0, `rgba(${primaryRgb}, 0.14)`);
+    primaryNebula.addColorStop(1, `rgba(${primaryRgb}, 0)`);
+    this.cachedPrimaryNebulaGrad = primaryNebula;
+
+    const secondaryNebula = ctx.createRadialGradient(
+      width * 0.78,
+      height * 0.36,
+      20,
+      width * 0.78,
+      height * 0.36,
+      410
+    );
+    secondaryNebula.addColorStop(0, `rgba(${secondaryRgb}, 0.15)`);
+    secondaryNebula.addColorStop(1, `rgba(${secondaryRgb}, 0)`);
+    this.cachedSecondaryNebulaGrad = secondaryNebula;
+
+    const hazeGrad = ctx.createLinearGradient(0, horizonY - 155, 0, horizonY);
+    hazeGrad.addColorStop(0, `rgba(${horizonGlowRgb}, 0)`);
+    hazeGrad.addColorStop(0.75, `rgba(${horizonGlowRgb}, 0.08)`);
+    hazeGrad.addColorStop(1, `rgba(${horizonGlowRgb}, 0.17)`);
+    this.cachedHorizonHazeGrad = hazeGrad;
+
+    const celestialGrad = ctx.createRadialGradient(1065, 128, 12, 1065, 128, 105);
+    celestialGrad.addColorStop(0, `rgba(${celestialColor}, 0.2)`);
+    celestialGrad.addColorStop(0.55, `rgba(${celestialColor}, 0.07)`);
+    celestialGrad.addColorStop(1, `rgba(${celestialColor}, 0)`);
+    this.cachedCelestialGrad = celestialGrad;
+
+    const floorGrad = ctx.createLinearGradient(0, horizonY, 0, height);
+    floorGrad.addColorStop(0, floorTop);
+    floorGrad.addColorStop(1, floorBottom);
+    this.cachedFloorGrad = floorGrad;
+
+    this.cachedThemeKey = themeKey;
+  }
+
   drawAtmosphericBackground(arenaTime, theme) {
     const { ctx } = this;
     const width = GAME_CONFIG.VIRTUAL_WIDTH;
     const height = GAME_CONFIG.VIRTUAL_HEIGHT;
-    const top = theme?.bgTop ?? COLORS.BG_TOP;
-    const mid = theme?.bgMid ?? COLORS.BG_MID;
-    const bottom = theme?.bgBottom ?? COLORS.BG_BOTTOM;
-    const themeKey = `${top}|${mid}|${bottom}`;
 
-    if (this.cachedThemeKey !== themeKey || !this.cachedSkyGrad) {
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
-      skyGrad.addColorStop(0, top);
-      skyGrad.addColorStop(0.58, mid);
-      skyGrad.addColorStop(1, bottom);
-      this.cachedSkyGrad = skyGrad;
-      this.cachedThemeKey = themeKey;
-    }
+    this.ensureThemeCaches(theme);
 
     ctx.fillStyle = this.cachedSkyGrad;
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle pulsing neon nebulae
+    // Subtle pulsing neon nebulae using cached gradients
     const pulse = 0.85 + Math.sin(arenaTime * 0.8) * 0.15;
-    const primaryRgb = theme?.nebulaPrimary ?? '0, 245, 255';
-    const secondaryRgb = theme?.nebulaSecondary ?? '255, 43, 214';
-
-    const cyanNebula = ctx.createRadialGradient(
-      width * 0.28,
-      height * 0.28,
-      20,
-      width * 0.28,
-      height * 0.28,
-      360
-    );
-    cyanNebula.addColorStop(0, `rgba(${primaryRgb}, ${0.14 * pulse})`);
-    cyanNebula.addColorStop(1, `rgba(${primaryRgb}, 0)`);
-    ctx.fillStyle = cyanNebula;
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = this.cachedPrimaryNebulaGrad;
     ctx.fillRect(0, 0, width, height);
 
-    const magentaNebula = ctx.createRadialGradient(
-      width * 0.78,
-      height * 0.36,
-      20,
-      width * 0.78,
-      height * 0.36,
-      400
-    );
-    magentaNebula.addColorStop(0, `rgba(${secondaryRgb}, ${0.15 * pulse})`);
-    magentaNebula.addColorStop(1, `rgba(${secondaryRgb}, 0)`);
-    ctx.fillStyle = magentaNebula;
+    ctx.fillStyle = this.cachedSecondaryNebulaGrad;
     ctx.fillRect(0, 0, width, height);
+    ctx.globalAlpha = 1;
+
+    // Distant low-contrast celestial landmark per level variant
+    const variant = theme?.variant ?? 'skyway';
+    const celestialColor = theme?.celestialColor ?? '0, 245, 255';
+    const cx = 1065;
+    const cy = 128;
+
+    ctx.fillStyle = this.cachedCelestialGrad;
+    ctx.fillRect(cx - 110, cy - 110, 220, 220);
+
+    ctx.save();
+    if (variant === 'canyon') {
+      // Eclipsed crimson orbital core
+      ctx.fillStyle = 'rgba(20, 6, 26, 0.85)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 36, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(${celestialColor}, 0.32)`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 38, -0.4, Math.PI * 1.35);
+      ctx.stroke();
+    } else {
+      // Serene ringed neon orbital planet
+      ctx.fillStyle = `rgba(${celestialColor}, 0.11)`;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 34, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(${celestialColor}, 0.24)`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 62, 13, -0.24, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   drawStarfield(stars, arenaTime) {
@@ -212,12 +334,12 @@ export class Renderer {
 
       // Soft neon halo + motion streak on brighter foreground stars
       if (star.speed > 50) {
-        ctx.globalAlpha = alpha * 0.24;
+        ctx.globalAlpha = alpha * 0.22;
         ctx.beginPath();
         ctx.arc(star.x, star.y, star.radius * 2.6, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.globalAlpha = alpha;
+        ctx.globalAlpha = alpha * 0.85;
         ctx.fillRect(
           star.x,
           star.y - star.radius * 0.4,
@@ -240,24 +362,158 @@ export class Renderer {
     const width = GAME_CONFIG.VIRTUAL_WIDTH;
     const height = GAME_CONFIG.VIRTUAL_HEIGHT;
     const horizonY = 470;
+
+    this.ensureThemeCaches(theme);
+
+    const variant = theme?.variant ?? 'skyway';
+    const farSilhouette = theme?.farSilhouette ?? 'rgba(13, 22, 56, 0.72)';
+    const farAccent = theme?.farAccent ?? 'rgba(0, 245, 255, 0.16)';
+    const towerBody = theme?.towerBody ?? 'rgba(11, 18, 46, 0.9)';
     const towerAccent = theme?.towerAccent ?? 'rgba(0, 245, 255, 0.25)';
+    const beaconColor = theme?.beaconColor ?? COLORS.NEON_CYAN;
     const laneColor = theme?.laneLine ?? 'rgba(0, 245, 255, 0.12)';
     const gridColor = theme?.gridLine ?? COLORS.GRID_LINE;
     const horizonColor = theme?.horizonColor ?? COLORS.NEON_MAGENTA;
+    const primaryRgb = theme?.nebulaPrimary ?? '0, 245, 255';
+    const secondaryRgb = theme?.nebulaSecondary ?? '255, 43, 214';
+    const horizonGlowRgb = theme?.horizonGlowRgb ?? primaryRgb;
 
-    // Distant futuristic arena towers batched into two fillStyle passes
-    ctx.fillStyle = 'rgba(11, 18, 46, 0.9)';
-    for (const s of BACKGROUND_STRUCTURES) {
-      ctx.fillRect(s.x, horizonY - s.h, s.w, s.h);
-      ctx.fillRect(s.x + s.w * 0.5 - 2, horizonY - s.h - 14, 4, 14);
+    // 1. Far parallax horizon silhouettes (slowest scroll)
+    const farScroll = (gridOffset * 0.08) % FAR_PARALLAX_SPAN;
+    if (variant === 'canyon') {
+      ctx.fillStyle = farSilhouette;
+      ctx.strokeStyle = farAccent;
+      ctx.lineWidth = 1.5;
+      for (let tile = 0; tile <= FAR_PARALLAX_SPAN; tile += FAR_PARALLAX_SPAN) {
+        for (const p of FAR_CANYON_PEAKS) {
+          const x = p.x - farScroll + tile;
+          if (x + p.w < -10 || x > width + 10) {
+            continue;
+          }
+          const peakX = x + p.w * p.peakOffset;
+          const peakY = horizonY - p.h;
+          ctx.beginPath();
+          ctx.moveTo(x, horizonY);
+          ctx.lineTo(x + p.w * 0.18, horizonY - p.h * 0.62);
+          ctx.lineTo(peakX, peakY);
+          ctx.lineTo(x + p.w * 0.8, horizonY - p.h * 0.56);
+          ctx.lineTo(x + p.w, horizonY);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.moveTo(x + p.w * 0.18, horizonY - p.h * 0.62);
+          ctx.lineTo(peakX, peakY);
+          ctx.lineTo(x + p.w * 0.8, horizonY - p.h * 0.56);
+          ctx.stroke();
+        }
+      }
+    } else {
+      ctx.fillStyle = farSilhouette;
+      for (let tile = 0; tile <= FAR_PARALLAX_SPAN; tile += FAR_PARALLAX_SPAN) {
+        for (const s of FAR_SKYWAY_SILHOUETTES) {
+          const x = s.x - farScroll + tile;
+          if (x + s.w < -10 || x > width + 10) {
+            continue;
+          }
+          ctx.fillRect(x, horizonY - s.h, s.w, s.h);
+          ctx.fillRect(
+            x + (s.w - s.capW) * 0.5,
+            horizonY - s.h - 22,
+            s.capW,
+            22
+          );
+        }
+      }
+
+      ctx.fillStyle = farAccent;
+      for (let tile = 0; tile <= FAR_PARALLAX_SPAN; tile += FAR_PARALLAX_SPAN) {
+        for (const s of FAR_SKYWAY_SILHOUETTES) {
+          const x = s.x - farScroll + tile;
+          if (x + s.w < -10 || x > width + 10) {
+            continue;
+          }
+          ctx.fillRect(x + 8, horizonY - s.h + 12, s.w - 16, 2);
+          ctx.fillRect(
+            x + (s.w - s.capW) * 0.5 + 4,
+            horizonY - s.h - 20,
+            s.capW - 8,
+            2
+          );
+        }
+      }
+    }
+
+    // 2. Subtle horizon atmospheric glow/haze separating far silhouettes from mid towers
+    ctx.fillStyle = this.cachedHorizonHazeGrad;
+    ctx.fillRect(0, horizonY - 155, width, 155);
+
+    // 3. Soft diagonal ambient atmosphere shafts
+    const beamDrift = Math.sin(arenaTime * 0.45) * 42;
+    ctx.save();
+    ctx.fillStyle = `rgba(${primaryRgb}, 0.032)`;
+    ctx.beginPath();
+    ctx.moveTo(220 + beamDrift, horizonY);
+    ctx.lineTo(340 + beamDrift, horizonY);
+    ctx.lineTo(520 + beamDrift * 0.6, 120);
+    ctx.lineTo(440 + beamDrift * 0.6, 120);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = `rgba(${secondaryRgb}, 0.03)`;
+    ctx.beginPath();
+    ctx.moveTo(880 - beamDrift, horizonY);
+    ctx.lineTo(990 - beamDrift, horizonY);
+    ctx.lineTo(1110 - beamDrift * 0.5, 110);
+    ctx.lineTo(1030 - beamDrift * 0.5, 110);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // 4. Mid-distance parallax futuristic arena skyline batched into clean passes
+    const midScroll = (gridOffset * 0.22) % MID_PARALLAX_SPAN;
+    ctx.fillStyle = towerBody;
+    for (let tile = 0; tile <= MID_PARALLAX_SPAN; tile += MID_PARALLAX_SPAN) {
+      for (const s of BACKGROUND_STRUCTURES) {
+        const x = s.x - midScroll + tile;
+        if (x + s.w < -10 || x > width + 10) {
+          continue;
+        }
+        ctx.fillRect(x, horizonY - s.h, s.w, s.h);
+        ctx.fillRect(x + s.w * 0.5 - 2, horizonY - s.h - 14, 4, 14);
+      }
     }
 
     ctx.fillStyle = towerAccent;
-    for (const s of BACKGROUND_STRUCTURES) {
-      ctx.fillRect(s.x + 6, horizonY - s.h + 10, s.w - 12, 3);
-      ctx.fillRect(s.x + 10, horizonY - s.h + 22, s.w - 20, 2);
-      ctx.fillRect(s.x + s.w * 0.5 - 2, horizonY - s.h - 16, 4, 3);
+    for (let tile = 0; tile <= MID_PARALLAX_SPAN; tile += MID_PARALLAX_SPAN) {
+      for (const s of BACKGROUND_STRUCTURES) {
+        const x = s.x - midScroll + tile;
+        if (x + s.w < -10 || x > width + 10) {
+          continue;
+        }
+        ctx.fillRect(x + 6, horizonY - s.h + 10, s.w - 12, 3);
+        ctx.fillRect(x + 10, horizonY - s.h + 22, s.w - 20, 2);
+        ctx.fillRect(x + s.w * 0.5 - 1, horizonY - s.h + 32, 2, s.h - 42);
+      }
     }
+
+    // Subtle pulsing spire beacons
+    ctx.fillStyle = beaconColor;
+    for (let tile = 0; tile <= MID_PARALLAX_SPAN; tile += MID_PARALLAX_SPAN) {
+      for (const s of BACKGROUND_STRUCTURES) {
+        if (!s.hasBeacon) {
+          continue;
+        }
+        const x = s.x - midScroll + tile;
+        if (x + s.w < -10 || x > width + 10) {
+          continue;
+        }
+        const beaconAlpha = 0.35 + 0.45 * Math.sin(arenaTime * 2.2 + s.x * 0.03);
+        ctx.globalAlpha = beaconAlpha;
+        ctx.fillRect(x + s.w * 0.5 - 2, horizonY - s.h - 17, 4, 3);
+      }
+    }
+    ctx.globalAlpha = 1;
 
     // Upper aerial racing lane guide lines
     ctx.save();
@@ -265,7 +521,7 @@ export class Renderer {
     ctx.lineWidth = 1.5;
     ctx.setLineDash([18, 22]);
     ctx.lineDashOffset = gridOffset * 1.4;
-    for (const laneY of [140, 260, 380]) {
+    for (const laneY of AERIAL_LANE_Y) {
       ctx.beginPath();
       ctx.moveTo(0, laneY);
       ctx.lineTo(width, laneY);
@@ -273,13 +529,7 @@ export class Renderer {
     }
     ctx.restore();
 
-    // Cached arena floor gradient below horizon
-    if (!this.cachedFloorGrad) {
-      const floorGrad = ctx.createLinearGradient(0, horizonY, 0, height);
-      floorGrad.addColorStop(0, 'rgba(20, 14, 52, 0.92)');
-      floorGrad.addColorStop(1, 'rgba(5, 7, 19, 0.98)');
-      this.cachedFloorGrad = floorGrad;
-    }
+    // Cached theme-aware arena floor gradient below horizon
     ctx.fillStyle = this.cachedFloorGrad;
     ctx.fillRect(0, horizonY, width, height - horizonY);
 
@@ -322,9 +572,9 @@ export class Renderer {
 
     // Arena boundary rails (ceiling, floor, left/right containment guides)
     ctx.save();
-    ctx.strokeStyle = 'rgba(0, 245, 255, 0.35)';
+    ctx.strokeStyle = `rgba(${horizonGlowRgb}, 0.34)`;
     ctx.lineWidth = 2;
-    ctx.shadowColor = COLORS.NEON_CYAN;
+    ctx.shadowColor = `rgb(${horizonGlowRgb})`;
     ctx.shadowBlur = 10;
 
     // Ceiling & floor rails
@@ -336,7 +586,9 @@ export class Renderer {
     ctx.stroke();
 
     // Subtle side containment bars
-    ctx.strokeStyle = 'rgba(255, 43, 214, 0.22)';
+    ctx.strokeStyle = variant === 'canyon'
+      ? 'rgba(255, 190, 11, 0.22)'
+      : 'rgba(255, 43, 214, 0.22)';
     ctx.shadowBlur = 0;
     ctx.setLineDash([10, 14]);
     ctx.beginPath();
