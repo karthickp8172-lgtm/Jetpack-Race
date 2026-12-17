@@ -1,158 +1,229 @@
 # JETPACK RACE — Technical Architecture
 
-This document describes the technical architecture, module responsibilities, HTML/CSS structure, subsystem interactions, game loop, and rendering pipeline of **JETPACK RACE**, based directly on the current codebase.
+This document describes the technical architecture of **JETPACK RACE** based strictly on the existing workspace files. No features, files, or external runtime dependencies outside the codebase are assumed.
 
 ---
 
-## 1. Architectural Overview
+## 1. Project Architecture Overview
 
-**JETPACK RACE** is a dependency-free, client-side HTML5 browser game structured around a clean separation between:
-- **DOM & CSS Shell (`index.html`, `styles/main.css`, `src/ui.js`)**: Responsive HUD telemetry, menus, overlays, and accessibility attributes.
-- **Game Simulation & State Orchestration (`src/game.js`, `src/player.js`, `src/checkpoints.js`, `src/hazards.js`, `src/progress.js`)**: Delta-time physics, entity state, collision detection, progression persistence, and finite-state transitions inside a `1280 × 720` virtual coordinate system.
-- **Canvas 2D Presentation (`src/renderer.js`)**: Viewport-aware DPR scaling, gradient-cached parallax backgrounds, vector character animation, hazards, checkpoints, and additive particle effects.
-- **Declarative Level Data (`src/config.js`, `src/levels.js`, `src/level1.js`–`src/level7.js`)**: Frozen configuration objects separating tuning constants and circuit layouts from simulation code.
-- **Procedural Audio & Input (`src/audio.js`, `src/input.js`)**: Zero-asset Web Audio API synthesizer and scroll-safe keyboard state tracking.
+**JETPACK RACE** is a pure client-side HTML5 browser game written in vanilla **HTML**, **CSS**, and **JavaScript ES Modules** (`<script type="module">`), with no bundler, package manager, or external third-party libraries.
+
+The application follows a **central-coordinator architecture** anchored by `Game` (`src/game.js`):
+- **Presentation Shell (`index.html`, `styles/main.css`, `src/ui.js`)**: Renders the full-viewport `<canvas>`, top HUD telemetry bar, dismissible tutorial panel, and modal overlays (`#start-screen`, `#pause-screen`, `#complete-screen`, `#gameover-screen`, `#error-screen`).
+- **Fixed-Virtual-Coordinate Simulation (`src/game.js`, `src/player.js`, `src/checkpoints.js`, `src/hazards.js`)**: Simulates physics, collisions, fuel consumption, and entity state in a fixed `1280 × 720` virtual arena using clamped delta time (`MAX_DELTA_TIME: 0.05`s).
+- **Canvas 2D Renderer (`src/renderer.js`)**: Maps the `1280 × 720` virtual space onto any viewport using uniform letterboxing (`scale`, `offsetX`, `offsetY`) and capped DPR scaling (`Math.min(window.devicePixelRatio || 1, 2)`).
+- **Declarative Level & Engine Configs (`src/config.js`, `src/levels.js`, `src/level1.js`–`src/level7.js`)**: Separates immutable physics/UI constants and level definitions (`Object.freeze`) from engine logic.
+- **Standalone Subsystems (`src/input.js`, `src/audio.js`, `src/progress.js`)**: Encapsulate keyboard state, procedural Web Audio SFX synthesis, and `localStorage` persistence independently of rendering.
+
+```text
+  [index.html + styles/main.css]
+        │
+        ▼
+  src/main.js ──▶ new Game(canvas) ──▶ startLoop() [requestAnimationFrame]
+                        │
+        ┌───────────────┼───────────────────┬───────────────────┐
+        ▼               ▼                   ▼                   ▼
+  InputManager    Player / Zones     HazardManager       CheckpointManager
+  (Keyboard)    (Physics & Fuel)   (Linear/Orbit/Spin)  (Swept Ring Checks)
+        │               │                   │                   │
+        └───────────────┴─────────┬─────────┴───────────────────┘
+                                  ▼
+         UIManager (DOM HUD/Modals) + ProgressManager (localStorage)
+                                  │
+                                  ▼
+         SoundManager (Web Audio) + Renderer (Canvas 2D Virtual Scene)
+```
 
 ---
 
-## 2. Project Folder Structure
+## 2. Folder and File Structure
 
 ```text
 Jetpack Race/
-├── index.html                  # Application shell, HUD overlay, menus, and module script entry
-├── README.md                   # Project overview, local launch instructions, and deployment notes
-├── GAMEPLAY_CONTROLS.md        # Keyboard controls, flight mechanics, HUD, and menu navigation guide
-├── PROJECT_MILESTONES.md       # Chronological feature and commit milestone record
-├── TECHNICAL_ARCHITECTURE.md   # System architecture, module contracts, loop, and render pipeline
+├── index.html                  # Root document: canvas element, HUD, and modal overlays
+├── README.md                   # Project overview, local HTTP launch steps, and release notes
+├── GAMEPLAY_CONTROLS.md        # Keyboard, flight, action, HUD, and navigation controls guide
+├── PROJECT_MILESTONES.md       # Milestone history and feature inventory
+├── TECHNICAL_ARCHITECTURE.md   # Technical architecture documentation (this file)
 ├── assets/
-│   └── README.md               # Reserved folder for optional external assets (currently procedural-only)
+│   └── README.md               # Placeholder directory reserved for future visual/audio assets
 ├── styles/
-│   └── main.css                # Neon arcade styling, HUD fuel tiers, overlays, and responsive breakpoints
+│   └── main.css                # Arcade neon CSS tokens, overlays, HUD fuel bar, responsive media rules
 └── src/
-    ├── main.js                 # DOM bootstrap and top-level initialization error boundary
-    ├── config.js               # Frozen engine constants (virtual dimensions, physics, fuel, audio, colors)
-    ├── game.js                 # Core Game controller, single rAF loop, and state machine
-    ├── input.js                # Keyboard listener, scroll prevention, and pause callback emitter
-    ├── player.js               # Jetpack physics, zone forces, fuel burn/refill, animation, and exhaust
-    ├── checkpoints.js          # Swept ring collision detection, animations, and collection bursts
-    ├── hazards.js              # Linear, orbiting, rotating spinner, and thermal hazard patrols/collisions
-    ├── renderer.js             # DPR-aware Canvas 2D renderer and theme gradient caching
-    ├── audio.js                # Web Audio API sound effects synthesizer and continuous thruster loop
-    ├── ui.js                   # DOM controller for HUD updates, dynamic level cards, and modals
-    ├── progress.js             # localStorage campaign unlock, completion, and best-score persistence
-    ├── levels.js               # Registry exporting LEVELS_LIST, LEVELS_BY_ID, TOTAL_LEVELS, getLevelById
-    ├── level1.js               # Level 1: Rookie Flight configuration + tutorial instructions
-    ├── level2.js               # Level 2: Turbo Tunnel configuration + canyon hazards
-    ├── level3.js               # Level 3: Neon Rush configuration (1.8x scroll, tight passages)
-    ├── level4.js               # Level 4: Sky Fortress configuration (rotating spinners & orbiter)
-    ├── level5.js               # Level 5: Gravity Storm configuration (gravity/wind atmospheric zones)
-    ├── level6.js               # Level 6: Inferno Run configuration (thermal hazards + progressive speed)
-    └── level7.js               # Level 7: Ultimate Jetpack Challenge configuration (combined mechanics + finale)
+    ├── main.js                 # DOM bootstrapper and top-level initialization error handler
+    ├── config.js               # Frozen engine constants (arena, physics, fuel, checkpoints, hazards, audio)
+    ├── game.js                 # Game controller, single rAF loop, state machine, and orchestration
+    ├── input.js                # Keyboard input tracker, scroll prevention, and pause key callbacks
+    ├── player.js               # Player kinematics, zone evaluation, platform collision, fuel, and animations
+    ├── checkpoints.js          # Checkpoint ring tracking, swept collision detection, and collection VFX
+    ├── hazards.js              # Moving/orbiting/rotating/thermal hazards, collision cooldown, hit sparks
+    ├── renderer.js             # DPR-scaled Canvas 2D renderer with theme gradient caching & parallax
+    ├── audio.js                # Web Audio API procedural sound effects and thruster noise loop
+    ├── ui.js                   # DOM bindings, dirty-checked HUD updates, dynamic 7-level card rendering
+    ├── progress.js             # localStorage unlock, completion, selected circuit, and best-score persistence
+    ├── levels.js               # Unified 7-level registry (LEVELS_LIST, LEVELS_BY_ID, TOTAL_LEVELS, getLevelById)
+    ├── level1.js               # Level 1: Rookie Flight (5 checkpoints, safe pads, tutorial instructions)
+    ├── level2.js               # Level 2: Turbo Tunnel (7 checkpoints, 5 moving drones/barriers)
+    ├── level3.js               # Level 3: Neon Rush (8 checkpoints, 1.8x scroll multiplier, 6 hazards)
+    ├── level4.js               # Level 4: Sky Fortress (8 checkpoints, 3 rotating spinners, 1 orbiting drone)
+    ├── level5.js               # Level 5: Gravity Storm (8 checkpoints, 3 gravity/wind atmospheric zones)
+    ├── level6.js               # Level 6: Inferno Run (9 checkpoints, thermal hazards, progressive speed)
+    └── level7.js               # Level 7: Ultimate Jetpack Challenge (10 checkpoints, wind + mixed hazards + finale)
 ```
 
 ---
 
-## 3. HTML & CSS Architecture
+## 3. Responsibilities of the Existing JavaScript Modules
 
-### DOM Layering (`index.html`)
-`index.html` wraps the entire application inside `<div id="app" class="app-shell">`, stacking the canvas beneath non-blocking telemetry and modal overlays:
-
-| Layer (`z-index`) | Element ID(s) | Purpose |
+| Module | Exports | Core Responsibilities |
 | :--- | :--- | :--- |
-| Base (`0` / flow) | `#game-canvas` | Full-viewport `<canvas>` filling `.app-shell` (`100% × 100%`) |
-| Flash (`9`) | `#hud-hazard-flash` | Full-screen radial red flash (`pointer-events: none`) on hazard impact |
-| HUD (`10`) | `#hud-overlay` | Top bar (`pointer-events: none` container, `pointer-events: auto` on buttons) holding fuel gauge, score, rings, circuit title, sound toggle, and pause button |
-| Briefing (`11`) | `#tutorial-panel` | Dismissible Level 1 flight checklist (`#tutorial-list`, `#btn-dismiss-tutorial`) |
-| Toast (`12`) | `#hud-notification` | Timed center banner for checkpoint bonuses, unlock notices, and hazard warnings |
-| Modals (`20`) | `#start-screen`, `#pause-screen`, `#complete-screen`, `#gameover-screen`, `#error-screen` | Fullscreen blurred modal overlays (`role="dialog"` / `role="alert"`) toggled cleanly with `.hidden` |
-
-### Styling & Performance Patterns (`styles/main.css`)
-- **Theme Tokens (`:root`):** Centralizes `--bg-deep`, `--bg-panel`, `--border-neon`, `--neon-cyan`, `--neon-magenta`, `--neon-lime`, `--neon-amber`, `--text-primary`, `--text-muted`, `--font-display`, and `--font-mono`.
-- **Compositor-Friendly Fuel Bar:** `.fuel-bar-fill` keeps `width: 100%` and animates via `transform: scaleX(...)` (`transform-origin: left center`, `will-change: transform`) instead of layout-triggering width mutations. State classes on `.fuel-badge` (`is-sufficient`, `is-medium`, `is-low`, `is-empty`, `is-recharging`) drive color gradients and calm `lowFuelBreath` animation.
-- **Dynamic Level Selection Grid:** `.start-panel.is-levels-open` expands width to `min(920px, 100%)` and houses `.level-cards` (`grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))` with bounded vertical scroll) styling `.is-locked`, `.is-unlocked`, `.is-completed`, and `.is-active` cards.
-- **Responsive Breakpoints:**
-  - `@media (max-width: 960px)`: Hides `.hud-center` (`#hud-phase`) to keep fuel/score/rings badges uncrowded.
-  - `@media (max-width: 720px)`: Compact `.hud-badge` padding, narrower `.fuel-bar` (`92px`), single-column `.level-cards` and `.stats-grid`, and adjusted `.tutorial-panel`/`.hud-notification` vertical offsets.
+| `src/main.js` | Script entrypoint (`bootstrapGame`, `init`) | Locates `#game-canvas`, validates `HTMLCanvasElement`, constructs `Game`, starts the loop, and displays fatal startup errors in `#error-screen`. |
+| `src/config.js` | `GAME_CONFIG`, `GAME_STATES`, `COLORS`, `STARFIELD_LAYERS`, `PLATFORM_CONFIG`, `ARENA_BOUNDS`, `PLAYER_PHYSICS`, `FUEL_CONFIG`, `PLAYER_CONFIG`, `CHECKPOINT_CONFIG`, `HAZARD_CONFIG`, `AUDIO_CONFIG` | Holds all immutable engine constants (`1280 × 720` virtual dimensions, gravity `1180`, thrust `2350`, fuel `100`, burn rate `18`/s, cooldown `1.4`s, default volume `0.35`, etc.). |
+| `src/game.js` | `Game` | Orchestrates initialization, event listeners, single `requestAnimationFrame` loop, state transitions, delta-time updates, speed ramp calculation (`getSpeedScale`), collision responses, finish/loss detection, and render dispatch. |
+| `src/input.js` | `InputManager` | Listens for `keydown`/`keyup`/`blur`, prevents scrolling on `Space` and Arrow keys outside editable fields, emits non-repeating `Escape`/`KeyP` pause events, and exposes `getState()`. |
+| `src/player.js` | `Player` | Simulates player position/velocity, applies active zone forces (`evaluateZones`), resolves walls and one-way platforms (`resolveCollisions`), manages fuel burn/refill, tracks stun/invulnerability timers, interpolates pose angles (`damp`), and spawns exhaust/trail particles (`MAX_PARTICLES = 160`). |
+| `src/checkpoints.js` | `CheckpointManager` | Resets per-level checkpoints, advances ring pulse/rotation animations, detects swept ring intersections (`distanceToSegmentSq`), and spawns dual shockwaves, particle bursts, and floating `+points` text. |
+| `src/hazards.js` | `HazardManager` | Updates linear (`x`/`y`), circular (`orbit`), and rotating blade (`spinner`) hazards with optional `speedModAmp`/`speedModFreq` and global `speedScale`; resolves AABB and rotated segment-to-AABB (`segmentToBoxDistSq`) collisions when player is not invulnerable. |
+| `src/renderer.js` | `Renderer` | Sizes physical canvas by viewport × capped DPR, transforms virtual `1280 × 720` space, caches gradients per theme (`ensureThemeCaches`), draws parallax skylines/ridges, zones, platforms, finish gate, checkpoints, hazards, additive particles, player character, shockwaves, and floating texts. |
+| `src/audio.js` | `SoundManager` | Safely initializes/resumes Web Audio `AudioContext` on user interaction, toggles mute (`setEnabled`), maintains continuous filtered-noise + oscillator thruster loop (`setThrustActive`), and plays procedural tones (`playButtonClick`, `playCheckpoint`, `playHazardHit`, `playLevelComplete`, `playFinalVictory`, `playGameOver`). |
+| `src/ui.js` | `UIManager` | Caches required DOM nodes via strict `getElement(id)`, renders all 7 level selection cards dynamically (`renderLevelCards`), dirty-checks HUD writes (`updateScore`, `updateCheckpoints`, `updateFuel` using CSS `scaleX`), and manages overlay state (`showStartScreen`, `showPauseScreen`, `showCompleteScreen`, `showGameOverScreen`, `showError`). |
+| `src/progress.js` | `ProgressManager` | Persists and sanitizes `unlockedLevel`, `completedLevels`, `bestScores`, and `selectedLevel` under `localStorage` key `'jetpack_race_progress_v1'`. |
+| `src/levels.js` | `LEVELS_LIST`, `TOTAL_LEVELS`, `LEVELS_BY_ID`, `getLevelById` | Aggregates `LEVEL_1` through `LEVEL_7` into an ordered readonly array (`TOTAL_LEVELS = 7`) and ID lookup table. |
+| `src/level1.js`–`level7.js` | `LEVEL_1` .. `LEVEL_7` | Static, frozen level descriptors defining arena visuals (`theme`), scroll/speed `modifiers`, environmental `zones`, `startPosition`, `platforms`, `checkpoints`, `hazards`, `finishLine`, and UI labels. |
 
 ---
 
-## 4. JavaScript Module Responsibilities
+## 4. Game Initialization and Main Loop
 
-| Module | Primary Class / Exports | Responsibilities |
-| :--- | :--- | :--- |
-| `src/main.js` | `bootstrapGame()`, `init()` | Resolves `#game-canvas`, instantiates `Game`, starts the loop on `DOMContentLoaded` (or immediately), and surfaces fatal boot errors via `#error-screen`. |
-| `src/config.js` | `GAME_CONFIG`, `GAME_STATES`, `COLORS`, `STARFIELD_LAYERS`, `PLATFORM_CONFIG`, `ARENA_BOUNDS`, `PLAYER_PHYSICS`, `FUEL_CONFIG`, `PLAYER_CONFIG`, `CHECKPOINT_CONFIG`, `HAZARD_CONFIG`, `AUDIO_CONFIG` | Immutable `Object.freeze` constants governing virtual resolution (`1280 × 720`), delta clamp (`0.05`s), state keys, starfield layer speeds, physics forces, fuel capacity/burn/regen rates, and hazard penalties. |
-| `src/game.js` | `Game` | Coordinates all subsystems, owns the `requestAnimationFrame` loop (`isLoopRunning` guard), handles level selection/loading/resets, computes progressive speed scaling (`getSpeedScale()`), enforces finish unlock and stranded Game Over rules, and drives Level 7 celebration bursts. |
-| `src/input.js` | `InputManager` | Maintains active key set (`keys`), normalizes `WASD` / Arrow / `Space` axes in `getState()`, prevents browser scroll on arrow/space keys outside editable fields, clears keys on window blur, and dispatches pause callbacks on `!event.repeat` `Escape`/`KeyP`. |
-| `src/player.js` | `Player` | Integrates acceleration/velocity/position, evaluates overlapping wind/gravity zones (`evaluateZones`), resolves arena walls and one-way top-surface platform landings (`resolveCollisions`), tracks fuel burn/recharge/stranded checks, runs `damp()`-smoothed animation blending (`idle`, `flying`, `falling`), and emits thruster/trail particles (`MAX_PARTICLES = 160`). |
-| `src/checkpoints.js` | `CheckpointManager` | Tracks ring collection state, runs continuous line-segment-to-circle checks (`distanceToSegmentSq`) between previous and current player centers, advances rotation/pulse animations, and manages shockwaves, burst particles, and floating `+N` popups. |
-| `src/hazards.js` | `HazardManager` | Instantiates and updates `linear` (`x`/`y`), `orbit` (`cos`/`sin`), and `spinner` (`angle` rotation) hazards with optional sinusoidal speed modulation and global `speedScale`; checks AABB or exact segment-to-AABB (`segmentToBoxDistSq`) collisions while respecting `player.isInvulnerable()`. |
-| `src/renderer.js` | `Renderer` | Handles DPR-scaled canvas sizing (`Math.min(dpr, 2)`), letterboxed virtual-coordinate transform (`scale`, `offsetX`, `offsetY`) + screen shake, theme gradient caching (`ensureThemeCaches`), two-layer parallax skylines/ridges, zone visuals (`drawZones`), platforms, finish gate, checkpoints, hazards, additive particles, and articulated player rig. |
-| `src/audio.js` | `SoundManager` | Lazily creates/resumes `AudioContext` on user interaction, enforces master mute (`setEnabled`), synthesizes continuous bandpass noise + sawtooth thruster loop (`setThrustActive`), and plays procedural tones for button clicks, checkpoints, hazard hits, level completion, Level 7 grand victory, and game over. |
-| `src/ui.js` | `UIManager` | Validates required DOM elements at startup (`getElement`), registers tracked listeners (`_listeners` for `destroy()`), renders 7 progression-aware level cards (`renderLevelCards`), dirty-checks HUD updates (`_lastScore`, `_lastCollected`, `_lastFuelWidth`, `_lastFuelPercent`, `_lastFuelMode`), and controls overlay visibility. |
-| `src/progress.js` | `ProgressManager` | Reads, sanitizes, and saves progression (`unlockedLevel`, `completedLevels`, `bestScores`, `selectedLevel`) to `localStorage` under `jetpack_race_progress_v1` with safe fallbacks for restricted browser storage. |
-| `src/levels.js` & `src/level1.js`–`level7.js` | `LEVELS_LIST`, `LEVELS_BY_ID`, `TOTAL_LEVELS`, `getLevelById`, `LEVEL_1`..`LEVEL_7` | Pure declarative level definitions specifying `theme`, `modifiers`, `zones`, `startPosition`, `platforms`, `checkpoints`, `hazards`, `finishLine`, and UI strings. |
+### Bootstrap Sequence
+1. In `index.html`, `<script type="module" src="./src/main.js"></script>` loads the module graph.
+2. `src/main.js` waits for `DOMContentLoaded` if `document.readyState === 'loading'`, otherwise invokes `init()` immediately.
+3. `bootstrapGame()` retrieves `#game-canvas`, instantiates `new Game(canvas)`, and calls `game.startLoop()`. Any thrown error is caught and shown in `#error-screen`.
+4. Inside `Game.constructor(canvas)` (`src/game.js`):
+   - Initializes `ProgressManager(TOTAL_LEVELS)` and resolves starting level (`getLevelById(this.progress.getSelectedLevel()) ?? LEVELS_LIST[0]`).
+   - Instantiates `Renderer`, `InputManager`, `SoundManager`, `Player`, `CheckpointManager`, `HazardManager`, and `UIManager`.
+   - Generates the 3-layer starfield (`createStarfield()` from `STARFIELD_LAYERS`).
+   - Resets player to `this.level.startPosition`, binds `window.resize`, `document.visibilitychange`, pause keys, and UI button handlers (`bindEvents()`), renders the 7 level cards (`refreshLevelSelectionUI()`), and displays the loading progress bar on `#start-screen`.
 
----
+### Single-Loop Execution & State Machine
+`Game.startLoop()` enforces a single `requestAnimationFrame` loop via `this.isLoopRunning`:
 
-## 5. System Interaction Architecture
+```javascript
+loop(timestamp) {
+  if (!this.isLoopRunning) {
+    return;
+  }
 
-`Game` acts as the central coordinator; leaf modules (`Player`, `CheckpointManager`, `HazardManager`, `InputManager`, `SoundManager`, `UIManager`, `ProgressManager`, `Renderer`) do not hold references to one another directly—data flows cleanly through `Game`:
+  const rawDt = Math.max(0, (timestamp - this.lastTimestamp) / 1000);
+  const dt = Math.min(rawDt, GAME_CONFIG.MAX_DELTA_TIME); // capped at 0.05s
+  this.lastTimestamp = timestamp;
 
-```text
-  [DOM Events / Keyboard]
-      ├── UIManager callbacks ─────────────────────────┐
-      └── InputManager (getState / onPauseToggle) ─────┼──▶ [ Game (src/game.js) ]
-                                                       │       ├── reads/saves ──▶ ProgressManager (localStorage)
-                                                       │       ├── loads config ─▶ levels.js (LEVEL_1..LEVEL_7)
-                                                       │       ├── drives SFX ───▶ SoundManager (Web Audio API)
-                                                       │       ├── updates ──────▶ Player (physics + zones + fuel)
-                                                       │       ├── updates ──────▶ HazardManager (patrols + hitboxes)
-                                                       │       ├── updates ──────▶ CheckpointManager (swept rings)
-                                                       │       └── passes state ─▶ UIManager (DOM HUD & overlays)
-                                                       │                       └─▶ Renderer.render(sceneState) ──▶ Canvas 2D
+  this.update(dt);
+  this.render();
+
+  this.rafId = requestAnimationFrame(this.loop);
+}
 ```
 
-### Key Cross-System Contracts
-- **Level Data → Simulation & Rendering:** `Game` reads `this.level` from `levels.js`:
-  - `level.platforms` and `level.zones` pass into `Player.update(...)` so platform refueling (`isRechargePad`) and zone forces (`gravityScale`, `forceX`, `forceY`) operate transparently per level.
-  - `level.hazards` initializes `HazardManager.reset(...)`, and `level.modifiers` (`scrollMultiplier`, `progressiveSpeedRate`, `maxSpeedScale`) drives both background scroll speed and `HazardManager.update(dt, speedScale)`.
-  - `level.checkpoints` initializes `CheckpointManager.reset(...)`, while `level.finishLine` is checked against `player.intersects(...)` only after `checkpoints.getRemainingCount() === 0`.
-  - `level.theme` and `level.zones` pass into `Renderer.render(sceneState)` so visual sky gradients, parallax silhouettes, celestial landmarks, and forcefield zones adapt without extra code branches in `Game`.
-- **Player ↔ Hazards & Checkpoints:**
-  - Before stepping `Player.update(...)`, `Game.update(dt)` captures `prevPlayerCenter` so `CheckpointManager.checkPlayerCollisions(prevPlayerCenter, player)` evaluates swept line-segment intersections against the post-step player bounds.
-  - `HazardManager.checkPlayerCollision(player)` checks `player.isInvulnerable()` first; on contact, `Game` subtracts points, invokes `player.applyHazardHit(...)` (setting `invulnerabilityTimer` and `stunTimer`), triggers `hazards.spawnHitEffect(...)`, activates `shakeTimer`, flashes `#hud-hazard-flash`, and plays `sound.playHazardHit()`.
-- **Completion → Progression & Audio/UI:**
-  - Crossing an unlocked finish gate calls `ProgressManager.recordCompletion(level.id, score)`, refreshes the 7-card selector via `UIManager.renderLevelCards(...)`, plays `playFinalVictory()` on `level.isFinalLevel` (Level 7) or `playLevelComplete()` on Levels 1–6, and switches `UIManager.showCompleteScreen(...)`.
+State behavior inside `Game.update(dt)`:
+- `GAME_STATES.LOADING` (`'loading'`): Increments `loadingElapsed` toward `0.55`s (`GAME_CONFIG.LOADING_DURATION`); at `100%`, unlocks `PLAY` / `PLAY SELECTED` and transitions to `MAIN_MENU`.
+- `GAME_STATES.MAIN_MENU` (`'main_menu'`): Animates background parallax (`updateEnvironment`), idle player hovering (`isSimulatingPhysics = false`), and level preview elements behind `#start-screen`.
+- `GAME_STATES.PLAYING` (`'playing'`): Advances `levelElapsed`, environment scroll, `Player` physics/fuel/zones, `HazardManager` movement/collision, `CheckpointManager` swept checks, `checkFinishLine`, `checkGameOver`, `updateNotification`, and `shakeTimer`.
+- `GAME_STATES.PAUSED` (`'paused'`) & `GAME_STATES.GAME_OVER` (`'game_over'`): Exits `update(dt)` early so positions, fuel, hazards, and timers remain frozen while `render()` continues drawing the frame (supporting clean browser resizing).
+- `GAME_STATES.LEVEL_COMPLETED` (`'level_completed'`): Freezes gameplay; on Level 7 (`this.level.isFinalLevel`), runs `updateCelebration(dt)` to emit victory firework bursts behind `#complete-screen`.
 
 ---
 
-## 6. Game Loop, State Machine, and Rendering Flow
+## 5. Rendering and Player Movement Flow
 
-### Initialization & Single Animation Loop
-1. `main.js` resolves `#game-canvas` and constructs `new Game(canvas)`, which loads saved state via `ProgressManager`, builds the 3-layer starfield (`STARFIELD_LAYERS`), binds `resize`, `visibilitychange`, keyboard pause, and UI handlers, renders the level cards, and sets initial state to `GAME_STATES.LOADING`.
-2. `game.startLoop()` guards against duplicate loops (`if (this.isLoopRunning) return;`) and requests the single `requestAnimationFrame(this.loop)` chain.
-3. On every animation tick, `Game.loop(timestamp)`:
-   - Computes `rawDt = Math.max(0, (timestamp - this.lastTimestamp) / 1000)` and clamps `dt = Math.min(rawDt, GAME_CONFIG.MAX_DELTA_TIME)`.
-   - Executes `this.update(dt)` followed by `this.render()`.
+### Player Movement & Physics Flow (`Player.update`)
+When `isSimulatingPhysics === true` (during `PLAYING`), `Player.update(dt, inputState, true, platforms, zones)` executes each step in order:
 
-### State Machine Update Flow (`Game.update(dt)`)
-- **`LOADING`:** Advances `loadingElapsed` toward `GAME_CONFIG.LOADING_DURATION` (`0.55`s), updating `#loading-bar` until `progress >= 1`, then transitions to `MAIN_MENU` while keeping the live background arena and idle player hovering cleanly behind the overlay.
-- **`MAIN_MENU`:** Continues running background starfield/parallax scrolling (`updateEnvironment`), idle player bob animation (`isSimulatingPhysics = false`), and hazard/checkpoint preview animations for whichever unlocked circuit is selected.
-- **`PLAYING`:** Increments `levelElapsed`, advances environment scroll & speed scaling, simulates `Player` physics + fuel + zones, advances `HazardManager` & checks collisions, updates `CheckpointManager` animations & swept pickups, checks finish-line entry (`checkFinishLine`), checks stranded out-of-fuel failure (`checkGameOver`), counts down HUD toast notifications, and decays screen-shake timers.
-- **`PAUSED` & `GAME_OVER`:** `update(dt)` returns early immediately, freezing player movement, fuel burn, hazards, and timers while still allowing `render()` (and viewport resize repaints) to draw the frozen arena cleanly behind the modal.
-- **`LEVEL_COMPLETED`:** Freezes gameplay updates; on Level 7 (`this.level.isFinalLevel`), updates `celebrationParticles` bursts (`updateCelebration(dt)`) for live victory fireworks behind `#complete-screen`.
+1. **Cooldown & Stun Decay:** Decrements `invulnerabilityTimer` and `stunTimer`. When `stunTimer > 0`, directional and thrust inputs are locked (`isControlLocked = true`).
+2. **Thrust & Fuel Update:** `SPACE` applies full thrust (`1.0×`, `burnRate: 18`/s); `W`/`ArrowUp` (when `SPACE` is not pressed) applies `upAssistFactor: 0.85` thrust and burn rate. When not thrusting and grounded on an `isRechargePad: true` platform past `regenDelay: 1.0`s, fuel recharges at `platformRegenRate: 28`/s.
+3. **Zone & Horizontal Kinematics:** `evaluateZones(zones)` accumulates `gravityScale`, `forceX`, and `forceY` across any zones containing the player center `(position.x, position.y)`. Horizontal acceleration (`1850`), exponential air damping (`friction: 6.5`), and zone `forceX * dt` are applied and clamped to `maximumSpeed + min(160, |forceX| * 0.45)`.
+4. **Vertical Kinematics:** Gravity (`1180 * gravityScale + forceY`) and upward thrust (`-2350 * factor`) update `velocity.y`, clamped to `[-540, +680]`.
+5. **Integration & Collision Resolution:** Position advances (`position += velocity * dt`) and `resolveCollisions(prevBottom, platforms)` clamps walls/ceiling/floor and resolves one-way platform landings.
+6. **Visual Animation & Particles:** `updateAnimation(dt)` blends `hoverOffset`, `breathingOffset`, `tiltAngle`, `legAngle`, `backLegAngle`, and `armAngle` via exponential smoothing (`damp`), then `emitParticles(dt)` / `updateParticles(dt)` manage exhaust and neon trail particles.
 
-### Ordered Rendering Pipeline (`Renderer.render(sceneState)`)
-Each frame executes a deterministic layered draw sequence:
+### Canvas 2D Rendering Flow (`Renderer.render`)
+`Game.render()` passes a single `sceneState` snapshot to `Renderer.render(sceneState)`, which draws layers strictly back-to-front:
 
-1. **Physical Viewport Backdrop (`drawBackdropFill`):** Sets identity DPR transform (`setTransform(dpr, 0, 0, dpr, 0, 0)`) and fills the full viewport with cached theme sky gradient.
-2. **Virtual Arena Transform & Shake:** Saves context, translates to centered letterbox `(offsetX, offsetY)` + scaled hit `shakeOffset`, scales by uniform `this.scale`, and clips to `1280 × 720`.
-3. **Atmospheric Sky & Celestial Landmark (`drawAtmosphericBackground`):** Uses cached gradients (`ensureThemeCaches`) for sky, pulsing nebulae, and level-variant landmark (ringed planet in `skyway`, eclipsed core in `canyon`).
-4. **Animated Starfield (`drawStarfield`):** Draws twinkling 3-layer stars with soft halos and streaks on fast foreground stars (`speed > 50`).
-5. **Parallax Arena Environment (`drawArenaEnvironment`):** Renders far parallax silhouettes/peaks (`0.08×` scroll), cached horizon haze band, soft diagonal ambient glow shafts, mid-distance skyline towers with pulsing beacons (`0.22×` scroll), dashed aerial lane lines (`1.4×`), theme-matched scrolling perspective floor grid (`1.0×`), neon horizon rail, and containment rails.
-6. **Environmental Forcefields (`drawZones`):** Renders wind/gravity zone rectangles with animated directional chevrons or gravity wave bands and labels.
-7. **Arena Structures (`drawPlatforms`, `drawFinishLine`):** Renders support pylons, chamfered hulls, chevrons, beacons, and the locked/unlocked finish gate.
-8. **Interactive Course Entities (`drawCheckpoints`, `drawHazards`):** Renders active/collected checkpoint rings behind hazards and players, followed by patrol guides and `drone`/`barrier`/`spinner`/`thermal` hazards.
-9. **Particles & Character (`drawParticles`, `drawPlayer`):** Draws thruster exhaust, checkpoint bursts, hazard sparks, and Level 7 celebration fireworks under additive `'lighter'` blending, then renders the dynamic platform/floor shadow, invulnerability indicator, articulated player suit/visor, and multi-layered thruster flames.
-10. **Foreground Feedback (`drawShockwaves`, `drawFloatingTexts`):** Draws expanding impact/collection shockwave rings and floating `+N` checkpoint score popups, then restores the canvas state.
+1. **`drawBackdropFill`:** Uses DPR identity transform (`setTransform(this.dpr, 0, 0, this.dpr, 0, 0)`) to fill the entire viewport with a cached vertical backdrop gradient.
+2. **Virtual Space Transform:** Saves context, offsets to `(this.offsetX + shakeX * this.scale, this.offsetY + shakeY * this.scale)`, scales by `this.scale`, and clips to `1280 × 720`.
+3. **`drawAtmosphericBackground`:** Draws cached sky gradient (`ensureThemeCaches`), pulsing cached nebulae, and level-specific celestial landmark (`skyway` ringed planet or `canyon` eclipsed core).
+4. **`drawStarfield`:** Renders twinkling stars from `this.stars` with halos and streaks on foreground layer (`speed > 50`).
+5. **`drawArenaEnvironment`:** Draws far parallax skylines/canyon ridges (`0.08×` scroll), cached horizon atmospheric haze, subtle light shafts, mid-distance parallax towers with pulsing spire beacons (`0.22×`), dashed aerial lane guides (`1.4×`), cached floor gradient + scrolling perspective grid (`1.0×`), glowing horizon rail, and arena containment lines.
+6. **`drawZones`:** Renders wind and gravity zone rectangles with animated flow chevrons/waves and labels.
+7. **`drawPlatforms` & `drawFinishLine`:** Renders platform pylons, chamfered hulls, deck chevrons, beacon lights, and the Finish Gate (`FINISH • LOCKED` or `FINISH • OPEN`).
+8. **`drawCheckpoints` & `drawHazards`:** Renders glowing/collected checkpoint rings behind hazards (`drone`, `barrier`, rotating `spinner`, molten `thermal`) and their dashed patrol/orbit tracks.
+9. **`drawParticles` & `drawPlayer`:** Renders player exhaust/trail, checkpoint bursts, hazard impact sparks, and celebration particles with `globalCompositeOperation = 'lighter'`, followed by dynamic surface shadow, invulnerability flicker ring, articulated suit/visor rig, and animated thruster flame cones.
+10. **`drawShockwaves` & `drawFloatingTexts`:** Draws expanding ring shockwaves and floating `+N` point popups in the foreground before `ctx.restore()`.
+
+---
+
+## 6. Input and Collision Handling
+
+### Input Handling (`src/input.js`)
+`InputManager` maintains a `Set` of active `KeyboardEvent.code` strings:
+- Prevents default scrolling (`event.preventDefault()`) for `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, and `ArrowRight` unless focus is inside `<input>`, `<textarea>`, or `contentEditable`.
+- Triggers pause callbacks on `!event.repeat && (event.code === 'Escape' || event.code === 'KeyP')`.
+- Clears `this.keys` on `window` `blur` so keys do not remain stuck if the user alt-tabs.
+- Normalizes `horizontal` (`-1 | 0 | 1`) and `vertical` (`-1 | 0 | 1`) axes in `getState()`.
+
+### Collision Systems
+1. **Arena Bounds & One-Way Platforms (`Player.resolveCollisions`):**
+   - Left/right walls clamp `position.x` to `[ARENA_BOUNDS.LEFT + halfWidth, ARENA_BOUNDS.RIGHT - halfWidth]` (`18..1262`) and zero colliding horizontal velocity.
+   - Ceiling (`18`) and floor (`692`) clamp vertical bounds (`FLOOR` sets `isGrounded = true`).
+   - Platforms check horizontal overlap (`0.6 * halfWidth` margin) and downward crossing (`velocity.y >= 0 && prevBottom <= platform.y + 6 && position.y + halfHeight >= platform.y`), snapping the player onto the top edge without blocking upward flight from underneath.
+2. **Swept Checkpoint Rings (`CheckpointManager.checkPlayerCollisions`):**
+   - Prevents fast-moving racers from tunneling through rings between frames by measuring squared distance from each uncollected checkpoint `(cp.x, cp.y)` to the line segment `(prevCenter) -> (currCenter)` via `distanceToSegmentSq`:
+     ```javascript
+     const distSq = distanceToSegmentSq(cp.x, cp.y, prevX, prevY, currX, currY);
+     if (distSq <= cp.radius * cp.radius) {
+       cp.collected = true;
+       this.collectedCount += 1;
+       this.spawnCollectionEffect(cp);
+     }
+     ```
+3. **Hazards (`HazardManager.checkPlayerCollision`):**
+   - Skips detection whenever `player.isInvulnerable()` (`invulnerabilityTimer > 0`, `1.4`s after hit).
+   - Standard rectangular/drone/thermal hazards test shrunk inner hitboxes (`HAZARD_CONFIG.hitboxInset: 4`px) via `player.intersects(hitbox)`.
+   - Rotating blade hazards (`motion === 'spinner'`) calculate blade endpoints `(ax, ay)-(bx, by)` along `h.angle` and evaluate shortest distance squared against the player's AABB (`segmentToBoxDistSq`) using iterative segment-to-box projections within `bladeRadius²`, avoiding oversized axis-aligned bounding-box false hits.
+4. **Finish Gate (`Game.checkFinishLine`):**
+   - Uses `this.player.intersects(this.level.finishLine)`. If `this.checkpoints.getRemainingCount() > 0`, completion is blocked and a throttled warning (`finishWarningCooldown: 2.0`s) notifies the player.
+
+---
+
+## 7. Level-Loading Approach
+
+Levels are **statically bundled ES module data objects** rather than dynamically fetched JSON files:
+
+1. **Level Registry (`src/levels.js`):** Imports `LEVEL_1` through `LEVEL_7` from `src/level1.js`–`src/level7.js` and freezes `LEVELS_LIST` (`length = 7`) and `LEVELS_BY_ID` (`{ 1: LEVEL_1, ..., 7: LEVEL_7 }`).
+2. **Startup Selection (`Game` + `ProgressManager`):** On startup, `ProgressManager` loads `jetpack_race_progress_v1` from `localStorage`, sanitizes `unlockedLevel` (`1..7`), and supplies `getSelectedLevel()`. `Game` sets `this.level = getLevelById(selected) ?? LEVELS_LIST[0]` and passes `LEVELS_LIST` + progress snapshot into `UIManager.renderLevelCards(...)`.
+3. **Level Switching & Resets (`Game.selectLevel` / `Game.resetRunState`):**
+   ```javascript
+   // Excerpt of level activation flow in src/game.js
+   this.level = nextLevel;
+   this.progress.setSelectedLevel(levelId);
+   this.resetLevelEntities();      // Resets player startPosition, checkpoints, hazards, score, timers
+   this.refreshLevelSelectionUI(); // Updates unlocked/completed/active badges across cards
+   this.applyLevelUI();            // Updates HUD phase label & Level 1 tutorial briefing list
+   this.syncHud();                 // Pushes reset 100% fuel, 0 score, 0/N rings to DOM
+   ```
+   When starting or retrying a level, `resetRunState()` calls `resetLevelEntities()`, swaps active state to `GAME_STATES.PLAYING`, hides modal screens, reveals `#hud-overlay`, and shows `#tutorial-panel` only if `this.level.tutorialInstructions` is non-empty (currently Level 1 only).
+
+---
+
+## 8. Current Limitations or Components Not Yet Implemented
+
+Based strictly on inspection of the current codebase:
+
+- **HTTP Server Required for Local Execution:** Because `index.html` uses `<script type="module" src="./src/main.js">`, opening `index.html` directly via the browser `file://` protocol fails under CORS/ES module security rules; a local static HTTP server is required.
+- **Keyboard-Only Input (`src/input.js`):** Touch/mobile virtual controls and the Gamepad API are not implemented. In addition, `KeyS` / `ArrowDown` are tracked in `InputManager.getState()`, but `Player.update()` does not implement a downward dive thrust action.
+- **Placeholder `assets/` Directory (`assets/README.md`):** No external image sprites, tilemaps, custom web fonts, or audio files exist yet; all graphics are drawn procedurally via Canvas 2D primitives and all sound effects are Web Audio API waveforms.
+- **No Background Music Track (`src/audio.js`):** `SoundManager` synthesizes sound effects and the active thruster loop, but there is no looping background music track.
+- **Single Fixed-Size Arena Camera (`GAME_CONFIG`):** Every level runs inside a static `1280 × 720` virtual arena with scrolling parallax backdrops rather than a scrolling camera across wider multi-screen worlds.
+- **Local-Only Persistence (`src/progress.js`):** Progress, unlocks, and best scores are stored only in browser `localStorage` (`jetpack_race_progress_v1`). There are no user accounts, cloud saves, online leaderboards, or multiplayer modes.
+- **No Built-In Progression Reset Button in UI:** `ProgressManager` handles saving and sanitization, and `Game` has no UI button to clear saved `localStorage` progress (clearing requires browser DevTools or site-data clearing).
+- **No Automated Test Runner in Repository:** There is no `package.json`, CI configuration, or unit/E2E test suite committed in the project tree.
