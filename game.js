@@ -2074,7 +2074,39 @@
       }
     }
 
-    // Stride animation when running along the ground
+    // 5. Solid metallic factory platforms (top landing + underside deflection)
+    if (platforms.length > 0 && racer.isPlayer) {
+      for (const plat of platforms) {
+        if (racer.x + racer.radius * 0.55 < plat.x - plat.halfW || racer.x - racer.radius * 0.55 > plat.x + plat.halfW) {
+          continue;
+        }
+        const topY = plat.y - racer.radius;
+        const botY = plat.y + plat.h + racer.radius;
+        // Landing on top of platform
+        if (racer.vy >= 0 && racer.y >= topY && racer.y <= plat.y + 8) {
+          if (!wasGrounded && racer.vy > 170 && emitFx) {
+            triggerSquash(racer, 1.13);
+            sound.playThud(racer.vy / 720);
+            spawnGroundDust(racer.x, plat.y, 5, false);
+          }
+          racer.y = topY;
+          if (racer.vy > 210) {
+            racer.vy = -racer.vy * 0.14;
+            racer.grounded = false;
+          } else {
+            racer.vy = 0;
+            racer.grounded = true;
+          }
+        } else if (racer.vy < 0 && racer.y <= botY && racer.y >= plat.y + plat.h - 10) {
+          // Bumping underside of platform
+          racer.y = botY;
+          racer.vy = Math.max(70, Math.abs(racer.vy) * 0.28);
+          if (emitFx) spawnGroundDust(racer.x, plat.y + plat.h, 3, true);
+        }
+      }
+    }
+
+    // Stride animation when running along the ground or a platform
     if (racer.grounded) {
       racer.stridePhase += dt * (racer.vx / 44);
     }
@@ -2082,23 +2114,25 @@
 
   function stepVerticalPhysics(racer, ayDrive, dt) {
     // Realistic quadratic + linear vertical air resistance opposing motion
+    const grav = GRAVITY * (currentLevel.gravityMult || 1);
     const airDragY = -racer.vy * (AIR_DRAG_Y_LINEAR + AIR_DRAG_Y_QUAD * Math.abs(racer.vy));
-    const totalAy = GRAVITY + ayDrive + airDragY;
+    const totalAy = grav + ayDrive + airDragY;
     racer.vy = clamp(racer.vy + totalAy * dt, MAX_UP_SPEED, MAX_DOWN_SPEED);
     racer.y += racer.vy * dt;
   }
 
   function stepPlayerPhysics(stepDt, thrust, moveLeft, moveRight) {
     // --- Horizontal forces: cruise throttle + manual acceleration + air resistance ---
-    let targetVx = BASE_CRUISE_VX;
+    const spdMult = currentLevel.speedMult || 1;
+    let targetVx = BASE_CRUISE_VX * spdMult;
     if (cpMissedActive) {
       // Allow smooth reverse flight back to a missed checkpoint
       if (moveLeft) targetVx = -460;
       else if (moveRight) targetVx = 240;
       else targetVx = 90;
     } else {
-      if (moveRight) targetVx = MAX_MANUAL_VX;
-      else if (moveLeft) targetVx = MIN_VX;
+      if (moveRight) targetVx = MAX_MANUAL_VX * spdMult;
+      else if (moveLeft) targetVx = MIN_VX * (spdMult > 1 ? 0.96 : 1);
     }
 
     if (!cpMissedActive && !player.grounded && !moveLeft) targetVx += 38;
@@ -2243,17 +2277,18 @@
       remaining -= stepDt;
     }
 
-    // Check fuel refill stations
+    // Check fuel refill stations (ground, platform-mounted, or mid-air pods)
     for (const st of fuelStations) {
       if (st.used) continue;
       let hit = false;
+      const baseY = st.y || GROUND_Y;
       if (st.type === "ground") {
         hit =
           Math.abs(player.x - st.x) <= 68 &&
-          player.y >= GROUND_Y - 135 &&
-          player.y <= GROUND_Y + 12;
+          player.y >= baseY - 135 &&
+          player.y <= baseY + 12;
       } else {
-        const hoverY = st.y + Math.sin(st.pulse) * 12;
+        const hoverY = baseY + Math.sin(st.pulse) * 12;
         const dx = player.x - st.x;
         const dy = player.y - hoverY;
         hit = dx * dx + dy * dy <= 72 * 72;
@@ -2267,7 +2302,7 @@
         player.fuelRefillFlash = 0.7;
         screenShake = Math.max(screenShake, 2.4);
         sound.playFuelRefill();
-        const fxY = st.type === "ground" ? GROUND_Y - 64 : st.y;
+        const fxY = st.type === "ground" ? baseY - 64 : baseY;
         spawnFuelRefillBurst(st.x, fxY);
         spawnFloatingText(st.x, fxY - 36, "FUEL FULL!", "#6ee7b7");
       }
@@ -2518,13 +2553,13 @@
       if (ob.hitCooldown > 0) continue;
       let hit = false;
 
-      if (ob.type === "drone" || ob.type === "mine") {
+      if (ob.type === "drone" || ob.type === "mine" || ob.type === "fan") {
         const dx = player.x - ob.x;
         const dy = player.y - ob.y;
         const rr = ob.radius + pr;
         hit = dx * dx + dy * dy <= rr * rr;
-      } else if (ob.type === "barrier") {
-        // Circle-vs-AABB closest-point collision against vertical plasma barrier
+      } else if (ob.type === "barrier" || ob.type === "piston") {
+        // Circle-vs-AABB closest-point collision against barrier / moving piston
         const cx = clamp(player.x, ob.x - ob.halfWidth, ob.x + ob.halfWidth);
         const cy = clamp(player.y, ob.y1, ob.y2);
         const dx = player.x - cx;
@@ -2598,7 +2633,12 @@
       if (cp.warnCooldown > 0) cp.warnCooldown = Math.max(0, cp.warnCooldown - dt);
     }
 
-    // Moving obstacles, spinning mines, and barrier pulses
+    // Background factory exhaust fans
+    for (const bf of bgFans) {
+      bf.phase += dt * bf.speed;
+    }
+
+    // Moving obstacles, spinning mines, rotating fans, pistons, and barrier pulses
     for (const ob of obstacles) {
       if (ob.hitFlash > 0) ob.hitFlash = Math.max(0, ob.hitFlash - dt * 2.8);
       if (ob.hitCooldown > 0) ob.hitCooldown = Math.max(0, ob.hitCooldown - dt);
@@ -2613,6 +2653,19 @@
         ob.spin += dt * 3.8;
         ob.x = ob.baseX + Math.sin(ob.phase) * ob.ampX;
         ob.y = clamp(ob.baseY + Math.sin(ob.phase * 2) * ob.ampY, CEILING_Y + 40, GROUND_Y - 40);
+      } else if (ob.type === "piston") {
+        ob.phase += dt * ob.speed;
+        const ext = (Math.sin(ob.phase) * 0.5 + 0.5) * ob.stroke;
+        const len = ob.baseLen + ext;
+        if (ob.fromTop) {
+          ob.y1 = CEILING_Y;
+          ob.y2 = CEILING_Y + len;
+        } else {
+          ob.y1 = GROUND_Y - len;
+          ob.y2 = GROUND_Y;
+        }
+      } else if (ob.type === "fan") {
+        ob.spin += dt * ob.speed;
       }
     }
 
@@ -3007,16 +3060,21 @@
     ctx.translate(view.originX + sx, view.originY + sy);
     ctx.scale(view.scale, view.scale);
 
-    drawSkyAndSun();
-    drawClouds();
-    drawMountains();
-    drawMesasAndTurbines();
+    if (currentLevel.theme === "factory") {
+      drawFactoryBackground();
+    } else {
+      drawSkyAndSun();
+      drawClouds();
+      drawMountains();
+      drawMesasAndTurbines();
+    }
     drawBackgroundPylons();
     drawCeilingBoundary();
     drawGantry(0, "START");
     drawGantry(FINISH_X, "FINISH");
     drawBoostRings(false); // Back half of ring ellipses
     drawGroundBoundary();
+    drawPlatforms();
     drawFuelStations();
     drawFlightPathGuide();
     drawCheckpoints(false);
@@ -3041,6 +3099,170 @@
     drawConfetti();
 
     ctx.restore();
+  }
+
+  function drawFactoryBackground() {
+    // Vaulted metallic interior wall paneling
+    const wallGrad = ctx.createLinearGradient(0, CEILING_Y, 0, GROUND_Y);
+    wallGrad.addColorStop(0, "#101926");
+    wallGrad.addColorStop(0.5, "#1f2b3d");
+    wallGrad.addColorStop(1, "#18212e");
+    ctx.fillStyle = wallGrad;
+    ctx.fillRect(-40, CEILING_Y, view.worldW + 80, GROUND_Y - CEILING_Y);
+
+    // Repeating steel structural wall bays + diagonal skylight shafts
+    const bayW = 260;
+    const bayOffset = ((cameraX * 0.22) % bayW + bayW) % bayW;
+    for (let x = -bayOffset - bayW; x < view.worldW + bayW; x += bayW) {
+      // Soft diagonal skylight beam from ceiling vent
+      const beam = ctx.createLinearGradient(x + 40, CEILING_Y, x + 150, GROUND_Y);
+      beam.addColorStop(0, "rgba(125, 211, 252, 0.14)");
+      beam.addColorStop(0.6, "rgba(251, 191, 36, 0.05)");
+      beam.addColorStop(1, "rgba(251, 191, 36, 0)");
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(x + 25, CEILING_Y);
+      ctx.lineTo(x + 115, CEILING_Y);
+      ctx.lineTo(x + 210, GROUND_Y);
+      ctx.lineTo(x + 95, GROUND_Y);
+      ctx.closePath();
+      ctx.fill();
+
+      // Vertical steel I-beam column
+      ctx.fillStyle = "#121b28";
+      ctx.fillRect(x, CEILING_Y, 26, GROUND_Y - CEILING_Y);
+      ctx.fillStyle = "#2b3b52";
+      ctx.fillRect(x + 5, CEILING_Y, 6, GROUND_Y - CEILING_Y);
+
+      // Amber caution band on column base
+      ctx.fillStyle = "#d97706";
+      ctx.fillRect(x + 2, GROUND_Y - 78, 22, 16);
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(x + 6, GROUND_Y - 78, 6, 16);
+      ctx.fillRect(x + 16, GROUND_Y - 78, 6, 16);
+
+      // Recessed horizontal factory window slit
+      ctx.fillStyle = "rgba(56, 189, 248, 0.16)";
+      ctx.fillRect(x + 44, CEILING_Y + 42, 176, 22);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 44, CEILING_Y + 42, 176, 22);
+    }
+
+    // Giant slow-turning exhaust fans recessed into back wall
+    const span = bgFans.length * 420;
+    const parallax = cameraX * 0.34;
+    for (let rep = -1; rep <= 1; rep++) {
+      for (const bf of bgFans) {
+        const sx = bf.x + rep * span - (parallax % span);
+        if (sx < -bf.r - 40 || sx > view.worldW + bf.r + 40) continue;
+        ctx.save();
+        ctx.translate(sx, bf.y);
+        // Housing ring
+        ctx.fillStyle = "#0b121c";
+        ctx.beginPath();
+        ctx.arc(0, 0, bf.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#334155";
+        ctx.lineWidth = 8;
+        ctx.stroke();
+
+        // Warm backlight behind blades
+        const glow = ctx.createRadialGradient(0, 0, 8, 0, 0, bf.r * 0.9);
+        glow.addColorStop(0, "rgba(251, 146, 60, 0.22)");
+        glow.addColorStop(1, "rgba(14, 165, 233, 0.08)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, bf.r * 0.9, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rotating blades
+        ctx.rotate(bf.phase);
+        ctx.fillStyle = "#273549";
+        for (let b = 0; b < 5; b++) {
+          ctx.rotate((Math.PI * 2) / 5);
+          ctx.beginPath();
+          ctx.moveTo(-6, 0);
+          ctx.lineTo(-15, -bf.r + 8);
+          ctx.lineTo(13, -bf.r + 12);
+          ctx.lineTo(7, 0);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.fillStyle = "#475569";
+        ctx.beginPath();
+        ctx.arc(0, 0, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Horizontal industrial conduit pipes + blinking LED telemetry nodes
+    [168, 536].forEach((py, idx) => {
+      ctx.fillStyle = idx === 0 ? "#2d3b4e" : "#3a404a";
+      ctx.fillRect(-40, py, view.worldW + 80, 16);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+      ctx.fillRect(-40, py + 2, view.worldW + 80, 3);
+      ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+      ctx.fillRect(-40, py + 12, view.worldW + 80, 4);
+
+      const ledStep = 140;
+      const ledOff = ((cameraX * 0.45) % ledStep + ledStep) % ledStep;
+      for (let x = -ledOff; x < view.worldW + ledStep; x += ledStep) {
+        const blink = Math.sin(globalTime * 4 + x * 0.03 + idx * 2) > 0;
+        ctx.fillStyle = blink ? (idx === 0 ? "#38bdf8" : "#fbbf24") : "#1e293b";
+        ctx.beginPath();
+        ctx.arc(x, py + 8, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+  }
+
+  function drawPlatforms() {
+    if (platforms.length === 0) return;
+    for (const p of platforms) {
+      const sx = p.x - cameraX;
+      if (sx + p.halfW < -80 || sx - p.halfW > view.worldW + 80) continue;
+      const left = sx - p.halfW;
+
+      // Drop shadow under catwalk deck
+      ctx.fillStyle = "rgba(5, 10, 18, 0.42)";
+      ctx.fillRect(left + 4, p.y + p.h, p.w - 8, 12);
+
+      // Brushed steel plate body
+      const metal = ctx.createLinearGradient(0, p.y, 0, p.y + p.h);
+      metal.addColorStop(0, "#64748b");
+      metal.addColorStop(0.28, "#475569");
+      metal.addColorStop(1, "#1e293b");
+      ctx.fillStyle = metal;
+      ctx.beginPath();
+      ctx.roundRect(left, p.y, p.w, p.h, 6);
+      ctx.fill();
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      // Top grippy cyan-steel catwalk rim
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillRect(left + 4, p.y + 1.5, p.w - 8, 4);
+
+      // Diagonal yellow/black hazard warning trim strip
+      const stripeW = 14;
+      for (let x = left + 10; x < left + p.w - 18; x += stripeW * 2) {
+        ctx.fillStyle = "#eab308";
+        ctx.fillRect(x, p.y + 9, Math.min(stripeW, left + p.w - 10 - x), 6);
+      }
+
+      // Rivets & underside cyan neon indicator strip
+      ctx.fillStyle = "rgba(56, 189, 248, 0.65)";
+      ctx.fillRect(left + 16, p.y + p.h - 5, p.w - 32, 3);
+      ctx.fillStyle = "#cbd5e1";
+      for (let rx = left + 18; rx < left + p.w - 12; rx += 36) {
+        ctx.beginPath();
+        ctx.arc(rx, p.y + p.h - 9, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 
   function drawSkyAndSun() {
@@ -3427,45 +3649,46 @@
       ctx.globalAlpha = activeAlpha;
 
       if (st.type === "ground") {
+        const baseY = st.y || GROUND_Y;
         // Vertical translucent emerald refill beam
         if (!st.used) {
-          const beam = ctx.createLinearGradient(0, GROUND_Y - 145, 0, GROUND_Y);
+          const beam = ctx.createLinearGradient(0, baseY - 145, 0, baseY);
           beam.addColorStop(0, "rgba(16, 185, 129, 0)");
           beam.addColorStop(1, `rgba(52, 211, 153, ${0.28 * glow})`);
           ctx.fillStyle = beam;
-          ctx.fillRect(sx - 56, GROUND_Y - 145, 112, 145);
+          ctx.fillRect(sx - 56, baseY - 145, 112, 145);
         }
 
-        // Pit-stop glowing runway pad
+        // Pit-stop glowing runway/platform pad
         ctx.fillStyle = "#064e3b";
-        ctx.fillRect(sx - 58, GROUND_Y - 6, 116, 10);
+        ctx.fillRect(sx - 58, baseY - 6, 116, 10);
         ctx.fillStyle = st.used ? "#475569" : "#34d399";
-        ctx.fillRect(sx - 50, GROUND_Y - 4, 100, 4);
+        ctx.fillRect(sx - 50, baseY - 4, 100, 4);
 
         // Twin support pillars
         ctx.fillStyle = "#1e293b";
-        ctx.fillRect(sx - 54, GROUND_Y - 108, 10, 104);
-        ctx.fillRect(sx + 44, GROUND_Y - 108, 10, 104);
+        ctx.fillRect(sx - 54, baseY - 108, 10, 104);
+        ctx.fillRect(sx + 44, baseY - 108, 10, 104);
         ctx.fillStyle = st.used ? "#64748b" : "#10b981";
-        ctx.fillRect(sx - 51, GROUND_Y - 102, 4, 94);
-        ctx.fillRect(sx + 47, GROUND_Y - 102, 4, 94);
+        ctx.fillRect(sx - 51, baseY - 102, 4, 94);
+        ctx.fillRect(sx + 47, baseY - 102, 4, 94);
 
         // Overhead canopy sign
         ctx.fillStyle = "#064e3b";
         ctx.beginPath();
-        ctx.roundRect(sx - 58, GROUND_Y - 134, 116, 30, 8);
+        ctx.roundRect(sx - 58, baseY - 134, 116, 30, 8);
         ctx.fill();
         ctx.strokeStyle = st.used ? "#64748b" : "#34d399";
         ctx.lineWidth = 2.5;
         ctx.stroke();
 
-        drawFuelDropIcon(sx - 34, GROUND_Y - 119, 8.5, st.used ? "#94a3b8" : "#6ee7b7");
+        drawFuelDropIcon(sx - 34, baseY - 119, 8.5, st.used ? "#94a3b8" : "#6ee7b7");
         ctx.fillStyle = st.used ? "#cbd5e1" : "#ecfdf5";
         ctx.font = "900 13px Inter, Segoe UI, system-ui, sans-serif";
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
-        ctx.fillText(st.used ? "EMPTY" : "FUEL", sx - 18, GROUND_Y - 118.5);
-        drawFuelDropIcon(sx + 38, GROUND_Y - 119, 8.5, st.used ? "#94a3b8" : "#fde047");
+        ctx.fillText(st.used ? "EMPTY" : "FUEL", sx - 18, baseY - 118.5);
+        drawFuelDropIcon(sx + 38, baseY - 119, 8.5, st.used ? "#94a3b8" : "#fde047");
 
         // Floating animated chevron indicators when ready
         if (!st.used) {
@@ -3475,7 +3698,7 @@
           ctx.lineCap = "round";
           ctx.lineJoin = "round";
           for (let i = 0; i < 2; i++) {
-            const cy = GROUND_Y - 40 - i * 18 + bounce;
+            const cy = baseY - 40 - i * 18 + bounce;
             ctx.beginPath();
             ctx.moveTo(sx - 12, cy - 6);
             ctx.lineTo(sx, cy + 4);
@@ -3715,6 +3938,107 @@
         ctx.fillStyle = pulse > 0.72 ? "#fef08a" : "#ef4444";
         ctx.beginPath();
         ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (ob.type === "piston") {
+        // Heavy hydraulic industrial stamper piston
+        const h = ob.y2 - ob.y1;
+        const headH = 34;
+        const headY = ob.fromTop ? ob.y2 - headH : ob.y1;
+
+        // Twin hydraulic guide rods
+        ctx.fillStyle = "#94a3b8";
+        ctx.fillRect(sx - 14, ob.y1, 7, h);
+        ctx.fillRect(sx + 7, ob.y1, 7, h);
+        ctx.fillStyle = "#e2e8f0";
+        ctx.fillRect(sx - 12, ob.y1, 2, h);
+        ctx.fillRect(sx + 9, ob.y1, 2, h);
+
+        // Press housing sleeve
+        ctx.fillStyle = "#1e293b";
+        ctx.fillRect(sx - 20, ob.fromTop ? ob.y1 : ob.y2 - 26, 40, 26);
+
+        // Heavy hazard-striped compression head
+        ctx.fillStyle = ob.hitFlash > 0 ? "#ffffff" : "#334155";
+        ctx.beginPath();
+        ctx.roundRect(sx - ob.halfWidth, headY, ob.halfWidth * 2, headH, 6);
+        ctx.fill();
+        ctx.strokeStyle = "#f97316";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // Caution diagonal bars on piston face
+        ctx.fillStyle = "#facc15";
+        ctx.fillRect(sx - ob.halfWidth + 5, headY + 10, 10, 14);
+        ctx.fillRect(sx + 4, headY + 10, 10, 14);
+        // Glowing heated contact edge
+        const edgeY = ob.fromTop ? ob.y2 - 5 : ob.y1;
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(sx - ob.halfWidth + 3, edgeY, ob.halfWidth * 2 - 6, 5);
+      } else if (ob.type === "fan") {
+        // Rotating dangerous industrial turbine fan
+        ctx.translate(sx, ob.y);
+
+        // Subtle animated airflow streak lines
+        ctx.strokeStyle = "rgba(186, 230, 253, 0.28)";
+        ctx.lineWidth = 2;
+        for (let i = -1; i <= 1; i++) {
+          const offset = ((globalTime * 110 + i * 28) % 60);
+          ctx.beginPath();
+          ctx.moveTo(-ob.radius - 12 - offset, i * 16);
+          ctx.lineTo(-ob.radius - 32 - offset, i * 16);
+          ctx.stroke();
+        }
+
+        // Danger aura
+        const aura = ctx.createRadialGradient(0, 0, ob.radius * 0.4, 0, 0, ob.radius + 16);
+        aura.addColorStop(0, "rgba(239, 68, 68, 0.28)");
+        aura.addColorStop(1, "rgba(239, 68, 68, 0)");
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(0, 0, ob.radius + 16, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Spinning sharp turbine blades
+        ctx.save();
+        ctx.rotate(ob.spin);
+        for (let b = 0; b < 4; b++) {
+          ctx.rotate(Math.PI * 0.5);
+          ctx.fillStyle = ob.hitFlash > 0 ? "#ffffff" : "#cbd5e1";
+          ctx.strokeStyle = "#0f172a";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-5, 0);
+          ctx.lineTo(-10, -ob.radius + 4);
+          ctx.lineTo(11, -ob.radius + 9);
+          ctx.lineTo(6, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Red danger blade tips
+          ctx.fillStyle = "#ef4444";
+          ctx.fillRect(-7, -ob.radius + 6, 15, 6);
+        }
+        ctx.restore();
+
+        // Outer protective hazard ring
+        ctx.strokeStyle = ob.hitFlash > 0 ? "#ffffff" : "#f59e0b";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, ob.radius + 2, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Central bolted hub
+        ctx.fillStyle = "#1e293b";
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#ef4444";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = "#ef4444";
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
         ctx.fill();
       }
 
