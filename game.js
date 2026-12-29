@@ -76,6 +76,30 @@
       sky: ["#070316", "#160830", "#2d0f57", "#5c1769", "#0c071b"],
       seedOffset: 2027,
     },
+    {
+      index: 3,
+      number: 4,
+      name: "Storm Surge",
+      theme: "storm",
+      distanceM: 1650,
+      timeLimit: 55,
+      checkpoints: [120, 265, 420, 585, 760, 935, 1110, 1295, 1480],
+      cpHeights: [360, 185, 495, 195, 480, 200, 485, 225, 340],
+      cpHalfHeight: 46, // Most challenging precision checkpoints
+      stationaryOnly: false,
+      fuelBurnMult: 1.28,
+      fuelRegenMult: 0.76,
+      fuelStationMeters: [500, 1020],
+      speedMult: 1.18,
+      gravityMult: 1.12,
+      windEnabled: true,
+      showFlightPath: false,
+      extraClouds: false,
+      obstacleGapMin: 820,
+      obstacleGapVar: 360,
+      sky: ["#0c121e", "#192638", "#233349", "#13212f", "#090e16"],
+      seedOffset: 4049,
+    },
   ];
 
   let currentLevelIndex = 0;
@@ -529,6 +553,25 @@
       });
     }
 
+    playThunder() {
+      if (this.muted || !this.ctx || !this.noiseBuffer) return;
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = "lowpass";
+      filt.frequency.setValueAtTime(210, now);
+      filt.frequency.exponentialRampToValueAtTime(68, now + 0.78);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.88);
+      src.connect(filt);
+      filt.connect(gain);
+      gain.connect(this.ctx.destination);
+      src.start(now);
+      src.stop(now + 0.9);
+    }
+
     playThud(intensity = 0.6) {
       if (this.muted || !this.ctx) return;
       const now = this.ctx.currentTime;
@@ -915,7 +958,93 @@
     color: i % 2 === 0 ? "#22d3ee" : "#fb7185",
   }));
 
+  // Storm environment: dark clouds, rain streaks, wind ribbons, lightning
+  const stormRng = createRng(99117);
+  const stormClouds = Array.from({ length: 16 }, (_, i) => ({
+    x: i * 165 + stormRng() * 75,
+    y: CEILING_Y + 12 + stormRng() * 95,
+    scale: 1.0 + stormRng() * 0.9,
+    speed: 48 + stormRng() * 64,
+    shade: stormRng() > 0.5 ? "#172130" : "#0e1522",
+  }));
+  const rainDrops = Array.from({ length: 110 }, () => ({
+    x: stormRng() * 1800,
+    y: stormRng() * WORLD_H,
+    len: 16 + stormRng() * 18,
+    speed: 680 + stormRng() * 260,
+    alpha: 0.2 + stormRng() * 0.32,
+  }));
+  const windStreaks = Array.from({ length: 18 }, () => ({
+    x: stormRng() * 1800,
+    y: CEILING_Y + 35 + stormRng() * (GROUND_Y - CEILING_Y - 70),
+    len: 90 + stormRng() * 130,
+    speed: 420 + stormRng() * 260,
+    alpha: 0.14 + stormRng() * 0.22,
+  }));
+  let windX = 0;
+  let windY = 0;
+  let windTargetX = 0;
+  let windTargetY = 0;
+  let windGustTimer = 0;
+  let lightningTimer = 3.2;
+  let lightningFlash = 0;
+  let lightningBolt = null;
+
+  function buildLightningBolt(startX) {
+    const pts = [{ x: startX, y: CEILING_Y }];
+    let cx = startX;
+    let cy = CEILING_Y;
+    while (cy < GROUND_Y - 40) {
+      cx += (Math.random() - 0.5) * 68;
+      cy += 42 + Math.random() * 48;
+      pts.push({ x: cx, y: Math.min(GROUND_Y, cy) });
+    }
+    // Optional dramatic fork branch
+    const branch = [];
+    if (pts.length > 4) {
+      const forkIdx = 2 + Math.floor(Math.random() * (pts.length - 4));
+      let bx = pts[forkIdx].x;
+      let by = pts[forkIdx].y;
+      branch.push({ x: bx, y: by });
+      for (let i = 0; i < 3; i++) {
+        bx += (Math.random() > 0.5 ? 1 : -1) * (24 + Math.random() * 34);
+        by += 32 + Math.random() * 38;
+        branch.push({ x: bx, y: Math.min(GROUND_Y, by) });
+      }
+    }
+    return { pts, branch };
+  }
+
   function generatePlatforms() {
+    if (currentLevel.theme === "storm") {
+      // Moving steel storm platforms oscillating vertically / horizontally
+      const stormPlats = [
+        { m: 210, y: 420, w: 185, h: 26, ampY: 85, ampX: 0, speed: 1.75, phase: 0.2 },
+        { m: 355, y: 315, w: 190, h: 26, ampY: 0, ampX: 110, speed: 1.45, phase: 1.4 },
+        { m: 525, y: 430, w: 180, h: 26, ampY: 95, ampX: 0, speed: 1.9, phase: 2.3 },
+        { m: 710, y: 300, w: 195, h: 26, ampY: 75, ampX: 70, speed: 1.6, phase: 0.8 },
+        { m: 900, y: 420, w: 185, h: 26, ampY: 0, ampX: 120, speed: 1.65, phase: 2.9 },
+        { m: 1180, y: 350, w: 190, h: 26, ampY: 90, ampX: 0, speed: 2.05, phase: 1.1 },
+      ];
+      return stormPlats.map((p) => {
+        const bx = p.m * PIXELS_PER_METER;
+        return {
+          x: bx,
+          baseX: bx,
+          y: p.y,
+          baseY: p.y,
+          w: p.w,
+          h: p.h,
+          halfW: p.w * 0.5,
+          ampX: p.ampX,
+          ampY: p.ampY,
+          speed: p.speed,
+          phase: p.phase,
+          dx: 0,
+          dy: 0,
+        };
+      });
+    }
     if (currentLevel.theme !== "factory") return [];
     const layout = [
       { m: 195, y: 460, w: 220, h: 28 },
@@ -1061,6 +1190,85 @@
       });
     }
 
+    // Level 4: Storm Surge unpredictable mixed hazard patterns
+    if (currentLevel.theme === "storm") {
+      const stormMix = [
+        { type: "mine", m: 185, baseY: 310, ampX: 70, ampY: 95, speed: 2.4, phase: 0.5 },
+        { type: "barrier", m: 330, fromTop: true, barLen: 225, color: "#38bdf8" },
+        { type: "drone", m: 465, baseY: 345, ampY: 165, speed: 3.25, phase: 1.1 },
+        { type: "fan", m: 635, y: 270, radius: 44, speed: 6.8, phase: 0.4 },
+        { type: "mine", m: 715, baseY: 430, ampX: 85, ampY: 85, speed: 2.6, phase: 2.2 },
+        { type: "barrier", m: 855, fromTop: false, barLen: 220, color: "#a855f7" },
+        { type: "drone", m: 1065, baseY: 300, ampY: 160, speed: 3.55, phase: 2.8 },
+        { type: "fan", m: 1215, y: 385, radius: 46, speed: -7.1, phase: 1.7 },
+        { type: "mine", m: 1365, baseY: 295, ampX: 90, ampY: 115, speed: 2.8, phase: 0.9 },
+        { type: "barrier", m: 1430, fromTop: true, barLen: 200, color: "#38bdf8" },
+        { type: "drone", m: 1545, baseY: 345, ampY: 155, speed: 3.7, phase: 1.9 },
+      ];
+      return stormMix.map((h) => {
+        const x = h.m * PIXELS_PER_METER;
+        if (h.type === "barrier") {
+          const y1 = h.fromTop ? CEILING_Y + 8 : GROUND_Y - 8 - h.barLen;
+          const y2 = h.fromTop ? CEILING_Y + 8 + h.barLen : GROUND_Y - 8;
+          return {
+            type: "barrier",
+            x,
+            y1,
+            y2,
+            halfWidth: 16,
+            pulse: h.m * 0.09,
+            neonColor: h.color,
+            hitFlash: 0,
+            hitCooldown: 0,
+          };
+        }
+        if (h.type === "fan") {
+          return {
+            type: "fan",
+            x,
+            y: h.y,
+            radius: h.radius,
+            speed: h.speed,
+            spin: h.phase,
+            hitFlash: 0,
+            hitCooldown: 0,
+          };
+        }
+        if (h.type === "mine") {
+          return {
+            type: "mine",
+            x,
+            baseX: x,
+            y: h.baseY,
+            baseY: h.baseY,
+            ampX: h.ampX,
+            ampY: h.ampY,
+            speed: h.speed,
+            phase: h.phase,
+            spin: h.phase * 1.8,
+            radius: 24,
+            hitFlash: 0,
+            hitCooldown: 0,
+          };
+        }
+        return {
+          type: "drone",
+          x,
+          baseX: x,
+          y: h.baseY,
+          baseY: h.baseY,
+          ampY: h.ampY,
+          speed: h.speed,
+          phase: h.phase,
+          radius: 25,
+          rotorPhase: h.phase * 2,
+          erratic: true,
+          hitFlash: 0,
+          hitCooldown: 0,
+        };
+      });
+    }
+
     const obRng = createRng(77243 + currentLevel.seedOffset);
     const list = [];
     let x = 2100;
@@ -1198,7 +1406,7 @@
         const isGround =
           currentLevel.theme === "factory"
             ? idx !== 1
-            : currentLevel.theme === "neon"
+            : currentLevel.theme === "neon" || currentLevel.theme === "storm"
             ? false
             : idx % 2 === 0;
         let y = isGround ? GROUND_Y : 335;
@@ -1206,6 +1414,8 @@
           y = idx === 0 ? 430 : idx === 1 ? 295 : 455;
         } else if (currentLevel.theme === "neon") {
           y = idx === 0 ? 310 : 350;
+        } else if (currentLevel.theme === "storm") {
+          y = idx === 0 ? 295 : 365;
         }
         return {
           x: m * PIXELS_PER_METER,
@@ -1487,6 +1697,14 @@
     buildCheckpointTrackPips();
     hitstopTimer = 0;
     damageVignetteTimer = 0;
+    windX = 0;
+    windY = 0;
+    windTargetX = 0;
+    windTargetY = 0;
+    windGustTimer = 1.6;
+    lightningTimer = 2.8;
+    lightningFlash = 0;
+    lightningBolt = null;
     nextCheckpointIndex = 0;
     cpFlashTimer = 0;
     cpMissedActive = false;
@@ -2193,6 +2411,8 @@
             spawnGroundDust(racer.x, plat.y, 5, false);
           }
           racer.y = topY;
+          if (plat.dx) racer.x += plat.dx;
+          if (plat.dy) racer.y += plat.dy;
           if (racer.vy > 210) {
             racer.vy = -racer.vy * 0.14;
             racer.grounded = false;
@@ -2216,10 +2436,11 @@
   }
 
   function stepVerticalPhysics(racer, ayDrive, dt) {
-    // Realistic quadratic + linear vertical air resistance opposing motion
+    // Realistic quadratic + linear vertical air resistance + storm wind updraft/downdraft
     const grav = GRAVITY * (currentLevel.gravityMult || 1);
+    const windAy = currentLevel.windEnabled && racer.isPlayer ? windY * 1.45 : 0;
     const airDragY = -racer.vy * (AIR_DRAG_Y_LINEAR + AIR_DRAG_Y_QUAD * Math.abs(racer.vy));
-    const totalAy = grav + ayDrive + airDragY;
+    const totalAy = grav + ayDrive + windAy + airDragY;
     racer.vy = clamp(racer.vy + totalAy * dt, MAX_UP_SPEED, MAX_DOWN_SPEED);
     racer.y += racer.vy * dt;
   }
@@ -2258,7 +2479,8 @@
     if (!cpMissedActive && player.ringSurge > 0) driveAx += 310;
 
     const minSpeedLimit = cpMissedActive ? -520 : MIN_VX * 0.72;
-    const netAx = driveAx - dragX - groundDrag;
+    const windAx = currentLevel.windEnabled && !cpMissedActive ? windX * 1.65 : 0;
+    const netAx = driveAx + windAx - dragX - groundDrag;
     player.vx = clamp(player.vx + netAx * stepDt, minSpeedLimit, MAX_ABS_VX);
     player.x += player.vx * stepDt;
 
@@ -2761,6 +2983,71 @@
       }
     }
 
+    // Moving platforms (Level 4 Storm Surge)
+    for (const plat of platforms) {
+      if (!plat.speed) {
+        plat.dx = 0;
+        plat.dy = 0;
+        continue;
+      }
+      const oldX = plat.x;
+      const oldY = plat.y;
+      plat.phase += dt * plat.speed;
+      plat.x = plat.baseX + Math.sin(plat.phase) * (plat.ampX || 0);
+      plat.y = clamp(plat.baseY + Math.sin(plat.phase * 1.15) * (plat.ampY || 0), CEILING_Y + 95, GROUND_Y - 75);
+      plat.dx = plat.x - oldX;
+      plat.dy = plat.y - oldY;
+    }
+
+    // Storm gusts, rain streaks, dark clouds & lightning strikes
+    if (currentLevel.theme === "storm") {
+      windGustTimer -= dt;
+      if (windGustTimer <= 0) {
+        windGustTimer = 2.4 + Math.random() * 2.2;
+        // Alternate unpredictable headwinds, tailwinds, updrafts & downdrafts
+        windTargetX = (Math.random() - 0.52) * 340;
+        windTargetY = (Math.random() - 0.5) * 310;
+        if (Math.abs(windTargetX) < 70) windTargetX = windTargetX < 0 ? -120 : 120;
+      }
+      windX = lerp(windX, windTargetX, 1 - Math.exp(-2.1 * dt));
+      windY = lerp(windY, windTargetY, 1 - Math.exp(-2.3 * dt));
+
+      for (const sc of stormClouds) {
+        sc.x -= (sc.speed + Math.max(-25, -windX * 0.25)) * dt;
+      }
+      for (const drop of rainDrops) {
+        drop.x += (-180 + windX * 1.1) * dt;
+        drop.y += (drop.speed + windY * 0.45) * dt;
+        if (drop.y > WORLD_H + 30) {
+          drop.y = -20;
+          drop.x = Math.random() * (view.worldW + 400);
+        }
+        if (drop.x < -80) drop.x = view.worldW + 120;
+        if (drop.x > view.worldW + 160) drop.x = -60;
+      }
+      for (const ws of windStreaks) {
+        ws.x += (windX * 2.4 - 180) * dt;
+        ws.y += windY * 0.55 * dt;
+        if (ws.x < -240) ws.x = view.worldW + 180;
+        if (ws.x > view.worldW + 240) ws.x = -180;
+        if (ws.y < CEILING_Y + 20) ws.y = GROUND_Y - 30;
+        if (ws.y > GROUND_Y - 20) ws.y = CEILING_Y + 30;
+      }
+
+      if (lightningFlash > 0) {
+        lightningFlash = Math.max(0, lightningFlash - dt * 2.8);
+        if (lightningFlash <= 0.05) lightningBolt = null;
+      }
+      lightningTimer -= dt;
+      if (lightningTimer <= 0 && state === STATE.PLAYING) {
+        lightningTimer = 3.2 + Math.random() * 4.2;
+        lightningFlash = 0.85;
+        lightningBolt = buildLightningBolt(cameraX + 160 + Math.random() * Math.max(200, view.worldW - 320));
+        screenShake = Math.max(screenShake, 3.2);
+        sound.playThunder();
+      }
+    }
+
     // Moving obstacles, spinning mines, rotating fans, pistons, and barrier pulses
     for (const ob of obstacles) {
       if (ob.hitFlash > 0) ob.hitFlash = Math.max(0, ob.hitFlash - dt * 2.8);
@@ -2768,7 +3055,8 @@
       if (ob.type === "drone") {
         ob.phase += dt * ob.speed;
         ob.rotorPhase += dt * 18;
-        ob.y = clamp(ob.baseY + Math.sin(ob.phase) * ob.ampY, CEILING_Y + 42, GROUND_Y - 42);
+        const erraticOffset = ob.erratic ? Math.sin(ob.phase * 2.4) * 32 : 0;
+        ob.y = clamp(ob.baseY + Math.sin(ob.phase) * ob.ampY + erraticOffset, CEILING_Y + 42, GROUND_Y - 42);
       } else if (ob.type === "barrier") {
         ob.pulse += dt * 5.2;
       } else if (ob.type === "mine") {
@@ -3187,6 +3475,8 @@
       drawFactoryBackground();
     } else if (currentLevel.theme === "neon") {
       drawNeonCityBackground();
+    } else if (currentLevel.theme === "storm") {
+      drawStormBackground();
     } else {
       drawSkyAndSun();
       drawClouds();
@@ -3221,11 +3511,169 @@
     drawSpeedLines();
     if (currentLevel.theme === "neon") {
       drawNeonMotes();
+    } else if (currentLevel.theme === "storm") {
+      drawRainAndLightning();
+      drawWindHUD();
     }
     drawCheckpointIndicator();
     drawFloatingTexts();
     drawConfetti();
 
+    ctx.restore();
+  }
+
+  function drawStormBackground() {
+    // Brooding electric storm gradient
+    const sky = ctx.createLinearGradient(0, CEILING_Y, 0, GROUND_Y);
+    sky.addColorStop(0, "#0b111c");
+    sky.addColorStop(0.45, "#19293d");
+    sky.addColorStop(0.84, "#243b4f");
+    sky.addColorStop(1, "#0f1c29");
+    ctx.fillStyle = sky;
+    ctx.fillRect(-40, CEILING_Y, view.worldW + 80, GROUND_Y - CEILING_Y);
+
+    // Subtle lightning illumination behind distant peaks
+    if (lightningFlash > 0) {
+      ctx.fillStyle = `rgba(186, 230, 253, ${lightningFlash * 0.28})`;
+      ctx.fillRect(-40, CEILING_Y, view.worldW + 80, GROUND_Y - CEILING_Y);
+    }
+
+    // Distant jagged stormy peaks
+    const totalSpan = 18 * 185;
+    const parallax = cameraX * 0.14;
+    const baseY = GROUND_Y - 12;
+    ctx.fillStyle = "#101b29";
+    ctx.beginPath();
+    for (let repeat = -1; repeat <= 2; repeat++) {
+      for (const pk of farPeaks) {
+        const x = pk.offset + repeat * totalSpan - (parallax % totalSpan);
+        if (x + pk.w < -160 || x - pk.w > view.worldW + 160) continue;
+        ctx.moveTo(x - pk.w * 0.5, baseY);
+        ctx.lineTo(x, baseY - pk.h * 0.9);
+        ctx.lineTo(x + pk.w * 0.5, baseY);
+        ctx.closePath();
+      }
+    }
+    ctx.fill();
+
+    // Sweeping horizontal wind current ribbons across the sky
+    ctx.save();
+    for (const ws of windStreaks) {
+      const ang = Math.atan2(windY * 0.25, windX - 180);
+      ctx.strokeStyle = `rgba(186, 230, 253, ${ws.alpha})`;
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(ws.x, ws.y);
+      ctx.lineTo(ws.x + Math.cos(ang) * ws.len, ws.y + Math.sin(ang) * ws.len * 0.35);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Heavy billowing dark storm cloud canopy
+    const wrapW = Math.max(2400, view.worldW + 600);
+    for (const sc of stormClouds) {
+      const sx = ((sc.x - cameraX * 0.12) % wrapW + wrapW) % wrapW - 220;
+      ctx.save();
+      ctx.translate(sx, sc.y);
+      ctx.scale(sc.scale, sc.scale);
+
+      ctx.fillStyle = lightningFlash > 0.25 ? "#334b68" : sc.shade;
+      ctx.beginPath();
+      ctx.arc(-44, 0, 36, 0, Math.PI * 2);
+      ctx.arc(0, -14, 48, 0, Math.PI * 2);
+      ctx.arc(46, -2, 34, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle dark belly shadow
+      ctx.fillStyle = "rgba(5, 10, 18, 0.55)";
+      ctx.beginPath();
+      ctx.roundRect(-72, 6, 144, 24, 12);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawRainAndLightning() {
+    // Branching jagged lightning bolt
+    if (lightningBolt && lightningFlash > 0.08) {
+      const drawPoly = (pts, width, color) => {
+        if (pts.length < 2) return;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x - cameraX, pts[0].y);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i].x - cameraX, pts[i].y);
+        }
+        ctx.stroke();
+      };
+      ctx.save();
+      ctx.globalAlpha = lightningFlash;
+      drawPoly(lightningBolt.pts, 11, "rgba(125, 211, 252, 0.52)");
+      drawPoly(lightningBolt.pts, 3.6, "#ffffff");
+      if (lightningBolt.branch.length > 1) {
+        drawPoly(lightningBolt.branch, 6, "rgba(125, 211, 252, 0.4)");
+        drawPoly(lightningBolt.branch, 2, "#f0f9ff");
+      }
+      ctx.restore();
+    }
+
+    // Slanted driving rain streaks reacting to live wind direction
+    const slantX = (-180 + windX * 1.1) * 0.025;
+    ctx.save();
+    ctx.strokeStyle = "rgba(186, 230, 253, 0.72)";
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = "round";
+    for (const drop of rainDrops) {
+      ctx.globalAlpha = drop.alpha;
+      ctx.beginPath();
+      ctx.moveTo(drop.x, drop.y);
+      ctx.lineTo(drop.x + slantX, drop.y + drop.len);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawWindHUD() {
+    if (state !== STATE.PLAYING) return;
+    const strength = Math.hypot(windX, windY);
+    const angle = Math.atan2(windY, windX);
+    const kmh = Math.round(strength * 0.24);
+    const x = view.worldW - 92;
+    const y = CEILING_Y + 42;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = "rgba(11, 25, 42, 0.78)";
+    ctx.beginPath();
+    ctx.roundRect(-64, -18, 128, 36, 18);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(125, 211, 252, 0.65)";
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    // Rotating live wind direction arrow
+    ctx.save();
+    ctx.translate(-38, 0);
+    ctx.rotate(angle);
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath();
+    ctx.moveTo(11, 0);
+    ctx.lineTo(-7, -7);
+    ctx.lineTo(-3, 0);
+    ctx.lineTo(-7, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = "#e0f2fe";
+    ctx.font = "900 11px Inter, Segoe UI, system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`WIND ${kmh} km/h`, -20, 0.5);
     ctx.restore();
   }
 
