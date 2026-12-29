@@ -202,6 +202,7 @@
   const BEST_SCORE_KEY = "jetpack_race_best_score_v1";
   const PROGRESS_KEY = "jetpack_race_progress_v1";
   const MUTE_KEY = "jetpack_race_muted_v1";
+  const VOLUME_KEY = "jetpack_race_volume_v1";
 
   const STATE = {
     START: "start",
@@ -309,6 +310,9 @@
   const lockNoticeEl = document.getElementById("lockNotice");
   const resetProgressBtn = document.getElementById("resetProgressBtn");
   const muteBtn = document.getElementById("muteBtn");
+  const volumeSliderEl = document.getElementById("volumeSlider");
+  const pauseVolumeSliderEl = document.getElementById("pauseVolumeSlider");
+  const pauseVolumePctEl = document.getElementById("pauseVolumePct");
   const pauseBtn = document.getElementById("pauseBtn");
 
   const LOCK_SVG =
@@ -497,28 +501,116 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Procedural Web Audio Synthesizer
+  // Procedural Web Audio Synthesizer & Per-Level Music Sequencer
   // ---------------------------------------------------------------------------
+  const LEVEL_MUSIC = [
+    // Level 1: Skyway Canyon — bright uplifting arcade synth-pop (C major, 126 BPM)
+    {
+      bpm: 126,
+      bassWave: "triangle",
+      arpWave: "sine",
+      bass: [130.81, 130.81, 164.81, 164.81, 174.61, 174.61, 196.0, 196.0],
+      arp: [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880.0, 783.99, 523.25, 659.25, 1046.5, 783.99, 587.33, 783.99, 987.77, 783.99],
+      kickPattern: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+      hatPattern: [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1],
+    },
+    // Level 2: Industrial Factory — driving electro-industrial groove (A minor, 134 BPM)
+    {
+      bpm: 134,
+      bassWave: "sawtooth",
+      arpWave: "square",
+      bass: [110.0, 110.0, 110.0, 130.81, 98.0, 98.0, 123.47, 110.0],
+      arp: [220.0, 0, 261.63, 220.0, 329.63, 0, 293.66, 220.0, 196.0, 0, 246.94, 220.0, 329.63, 261.63, 246.94, 0],
+      kickPattern: [1, 0, 0, 1, 1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1],
+      hatPattern: [1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0],
+    },
+    // Level 3: Neon City — energetic synthwave outrun (D minor, 142 BPM)
+    {
+      bpm: 142,
+      bassWave: "sawtooth",
+      arpWave: "triangle",
+      bass: [73.42, 73.42, 73.42, 73.42, 87.31, 87.31, 98.0, 98.0],
+      arp: [587.33, 698.46, 880.0, 1046.5, 880.0, 698.46, 587.33, 659.25, 523.25, 659.25, 783.99, 987.77, 783.99, 659.25, 523.25, 587.33],
+      kickPattern: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0],
+      hatPattern: [0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1],
+    },
+    // Level 4: Storm Surge — urgent tense breakbeat (E minor, 148 BPM)
+    {
+      bpm: 148,
+      bassWave: "sawtooth",
+      arpWave: "sawtooth",
+      bass: [82.41, 82.41, 98.0, 82.41, 73.42, 73.42, 92.5, 82.41],
+      arp: [329.63, 392.0, 493.88, 329.63, 293.66, 392.0, 493.88, 440.0, 329.63, 493.88, 587.33, 493.88, 392.0, 329.63, 293.66, 0],
+      kickPattern: [1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0, 1, 0],
+      hatPattern: [1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1],
+    },
+    // Level 5: Outer Space — epic cosmic trance anthem (C minor, 154 BPM)
+    {
+      bpm: 154,
+      bassWave: "triangle",
+      arpWave: "square",
+      bass: [65.41, 130.81, 65.41, 130.81, 77.78, 155.56, 87.31, 174.61],
+      arp: [523.25, 622.25, 783.99, 1046.5, 932.33, 783.99, 622.25, 783.99, 466.16, 622.25, 783.99, 932.33, 1046.5, 932.33, 783.99, 622.25],
+      kickPattern: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+      hatPattern: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    },
+  ];
+
   class SoundEngine {
     constructor() {
       this.ctx = null;
+      this.masterGain = null;
+      this.musicGain = null;
       this.noiseBuffer = null;
       this.jetGain = null;
       this.jetFilter = null;
       this.jetSource = null;
+      this.musicTimer = null;
+      this.musicStep = 0;
+      this.musicLevel = 0;
+      this.musicPlaying = false;
       this.muted = readStorage(MUTE_KEY) === "1";
-      this.syncMuteUI();
+      const savedVol = readStorage(VOLUME_KEY);
+      this.volume = savedVol !== null ? clamp(parseInt(savedVol, 10) / 100, 0, 1) : 0.75;
+      if (!Number.isFinite(this.volume)) this.volume = 0.75;
+      this.syncAudioUI();
     }
 
-    syncMuteUI() {
-      muteBtn.classList.toggle("muted", this.muted);
+    get outputNode() {
+      return this.masterGain || (this.ctx ? this.ctx.destination : null);
+    }
+
+    syncAudioUI() {
+      muteBtn.classList.toggle("muted", this.muted || this.volume === 0);
       muteBtn.setAttribute("aria-pressed", String(this.muted));
+      const pct = Math.round(this.volume * 100);
+      if (volumeSliderEl) volumeSliderEl.value = String(pct);
+      if (pauseVolumeSliderEl) pauseVolumeSliderEl.value = String(pct);
+      if (pauseVolumePctEl) pauseVolumePctEl.textContent = this.muted ? "MUTE" : `${pct}%`;
+    }
+
+    applyMasterGain() {
+      if (!this.ctx || !this.masterGain) return;
+      const target = this.muted ? 0 : this.volume;
+      this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.03);
+    }
+
+    setVolume(pct) {
+      this.volume = clamp(pct / 100, 0, 1);
+      if (this.volume > 0 && this.muted) {
+        this.muted = false;
+        writeStorage(MUTE_KEY, "0");
+      }
+      writeStorage(VOLUME_KEY, String(Math.round(this.volume * 100)));
+      this.applyMasterGain();
+      this.syncAudioUI();
     }
 
     toggleMute() {
       this.muted = !this.muted;
       writeStorage(MUTE_KEY, this.muted ? "1" : "0");
-      this.syncMuteUI();
+      this.applyMasterGain();
+      this.syncAudioUI();
       if (this.muted) this.setJetIntensity(0, false);
     }
 
@@ -534,6 +626,14 @@
 
       try {
         this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = this.muted ? 0 : this.volume;
+        this.masterGain.connect(this.ctx.destination);
+
+        this.musicGain = this.ctx.createGain();
+        this.musicGain.gain.value = 0.28;
+        this.musicGain.connect(this.masterGain);
+
         const sampleRate = this.ctx.sampleRate;
         const length = sampleRate * 1.5;
         this.noiseBuffer = this.ctx.createBuffer(1, length, sampleRate);
@@ -557,10 +657,128 @@
 
         this.jetSource.connect(this.jetFilter);
         this.jetFilter.connect(this.jetGain);
-        this.jetGain.connect(this.ctx.destination);
+        this.jetGain.connect(this.masterGain);
         this.jetSource.start();
       } catch {
         this.ctx = null;
+      }
+    }
+
+    startMusic(levelIndex) {
+      this.stopMusic();
+      if (!this.ctx || !this.musicGain) return;
+      this.musicLevel = clamp(levelIndex, 0, LEVEL_MUSIC.length - 1);
+      this.musicStep = 0;
+      this.musicPlaying = true;
+      const track = LEVEL_MUSIC[this.musicLevel];
+      const stepMs = (60 / track.bpm / 4) * 1000; // 16th-note step grid
+
+      const tick = () => {
+        if (!this.musicPlaying || !this.ctx || !this.musicGain) return;
+        if (!this.muted && this.volume > 0 && this.ctx.state === "running") {
+          this.playMusicStep(track, this.musicStep);
+        }
+        this.musicStep = (this.musicStep + 1) % 16;
+      };
+      tick();
+      this.musicTimer = window.setInterval(tick, stepMs);
+    }
+
+    pauseMusic() {
+      this.musicPlaying = false;
+      if (this.musicTimer !== null) {
+        window.clearInterval(this.musicTimer);
+        this.musicTimer = null;
+      }
+    }
+
+    resumeMusic() {
+      if (!this.ctx || !this.musicGain || this.musicPlaying) return;
+      this.musicPlaying = true;
+      const track = LEVEL_MUSIC[this.musicLevel];
+      const stepMs = (60 / track.bpm / 4) * 1000;
+      this.musicTimer = window.setInterval(() => {
+        if (!this.musicPlaying || !this.ctx || !this.musicGain) return;
+        if (!this.muted && this.volume > 0 && this.ctx.state === "running") {
+          this.playMusicStep(track, this.musicStep);
+        }
+        this.musicStep = (this.musicStep + 1) % 16;
+      }, stepMs);
+    }
+
+    stopMusic() {
+      this.pauseMusic();
+      this.musicStep = 0;
+    }
+
+    playMusicStep(track, step) {
+      const now = this.ctx.currentTime;
+      const stepDur = 60 / track.bpm / 4;
+
+      // Bass on every 8th note
+      if (step % 2 === 0) {
+        const bFreq = track.bass[step / 2];
+        const bOsc = this.ctx.createOscillator();
+        const bFilt = this.ctx.createBiquadFilter();
+        const bGain = this.ctx.createGain();
+        bOsc.type = track.bassWave;
+        bOsc.frequency.setValueAtTime(bFreq, now);
+        bFilt.type = "lowpass";
+        bFilt.frequency.setValueAtTime(420, now);
+        bGain.gain.setValueAtTime(0.24, now);
+        bGain.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 1.8);
+        bOsc.connect(bFilt);
+        bFilt.connect(bGain);
+        bGain.connect(this.musicGain);
+        bOsc.start(now);
+        bOsc.stop(now + stepDur * 1.85);
+      }
+
+      // Melodic synth arpeggio
+      const aFreq = track.arp[step];
+      if (aFreq > 0) {
+        const aOsc = this.ctx.createOscillator();
+        const aGain = this.ctx.createGain();
+        aOsc.type = track.arpWave;
+        aOsc.frequency.setValueAtTime(aFreq, now);
+        aGain.gain.setValueAtTime(0.085, now);
+        aGain.gain.exponentialRampToValueAtTime(0.0008, now + stepDur * 0.92);
+        aOsc.connect(aGain);
+        aGain.connect(this.musicGain);
+        aOsc.start(now);
+        aOsc.stop(now + stepDur);
+      }
+
+      // Punchy kick drum
+      if (track.kickPattern[step]) {
+        const kOsc = this.ctx.createOscillator();
+        const kGain = this.ctx.createGain();
+        kOsc.type = "sine";
+        kOsc.frequency.setValueAtTime(145, now);
+        kOsc.frequency.exponentialRampToValueAtTime(42, now + 0.11);
+        kGain.gain.setValueAtTime(0.32, now);
+        kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+        kOsc.connect(kGain);
+        kGain.connect(this.musicGain);
+        kOsc.start(now);
+        kOsc.stop(now + 0.14);
+      }
+
+      // Crisp filtered hi-hat
+      if (track.hatPattern[step] && this.noiseBuffer) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = "highpass";
+        filt.frequency.value = 6800;
+        const hGain = this.ctx.createGain();
+        hGain.gain.setValueAtTime(0.06, now);
+        hGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+        src.connect(filt);
+        filt.connect(hGain);
+        hGain.connect(this.musicGain);
+        src.start(now);
+        src.stop(now + 0.05);
       }
     }
 
@@ -574,7 +792,7 @@
     }
 
     playBeep(freq, duration = 0.12, gainVal = 0.1, type = "triangle") {
-      if (this.muted || !this.ctx) return;
+      if (this.muted || !this.ctx || !this.outputNode) return;
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
@@ -583,7 +801,7 @@
       gain.gain.setValueAtTime(gainVal, now);
       gain.gain.exponentialRampToValueAtTime(0.0008, now + duration);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.outputNode);
       osc.start(now);
       osc.stop(now + duration + 0.02);
     }
@@ -599,7 +817,7 @@
         gain.gain.setValueAtTime(0.09, now + idx * 0.038);
         gain.gain.exponentialRampToValueAtTime(0.0008, now + idx * 0.038 + 0.22);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(this.outputNode);
         osc.start(now + idx * 0.038);
         osc.stop(now + idx * 0.038 + 0.24);
       });
@@ -616,7 +834,7 @@
         gain.gain.setValueAtTime(0.095, now + idx * 0.045);
         gain.gain.exponentialRampToValueAtTime(0.0008, now + idx * 0.045 + 0.26);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(this.outputNode);
         osc.start(now + idx * 0.045);
         osc.stop(now + idx * 0.045 + 0.28);
       });
@@ -633,7 +851,7 @@
         gain.gain.setValueAtTime(0.045, now + delay);
         gain.gain.exponentialRampToValueAtTime(0.0008, now + delay + 0.085);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(this.outputNode);
         osc.start(now + delay);
         osc.stop(now + delay + 0.095);
       });
@@ -650,7 +868,7 @@
       gain.gain.setValueAtTime(0.09, now);
       gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.34);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.outputNode);
       osc.start(now);
       osc.stop(now + 0.36);
     }
@@ -667,7 +885,7 @@
         gain.gain.setValueAtTime(0.1, now + i * 0.048);
         gain.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.048 + 0.28);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(this.outputNode);
         osc.start(now + i * 0.048);
         osc.stop(now + i * 0.048 + 0.3);
       });
@@ -684,7 +902,7 @@
       gain.gain.setValueAtTime(0.07, now);
       gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.outputNode);
       osc.start(now);
       osc.stop(now + 0.18);
     }
@@ -701,7 +919,7 @@
       gain.gain.setValueAtTime(0.16, now);
       gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.26);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.outputNode);
       osc.start(now);
       osc.stop(now + 0.28);
 
@@ -717,7 +935,7 @@
         nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
         src.connect(filt);
         filt.connect(nGain);
-        nGain.connect(this.ctx.destination);
+        nGain.connect(this.outputNode);
         src.start(now);
         src.stop(now + 0.2);
       }
@@ -734,7 +952,7 @@
         gain.gain.setValueAtTime(0.09, now + i * 0.11);
         gain.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.11 + 0.36);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(this.outputNode);
         osc.start(now + i * 0.11);
         osc.stop(now + i * 0.11 + 0.38);
       });
@@ -754,7 +972,7 @@
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.88);
       src.connect(filt);
       filt.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.outputNode);
       src.start(now);
       src.stop(now + 0.9);
     }
@@ -770,26 +988,41 @@
       gain.gain.setValueAtTime(0.09 * clamp(intensity, 0.25, 1), now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.outputNode);
       osc.start(now);
       osc.stop(now + 0.13);
     }
 
     playFinishFanfare(won) {
-      if (this.muted || !this.ctx) return;
-      const notes = won ? [523.25, 659.25, 783.99, 1046.5] : [392.0, 493.88, 587.33];
+      if (this.muted || !this.ctx || !this.outputNode) return;
+      const melody = won
+        ? [523.25, 659.25, 783.99, 1046.5, 987.77, 1046.5, 1318.5]
+        : [392.0, 493.88, 587.33, 783.99];
+      const bassNotes = won ? [130.81, 164.81, 196.0, 261.63] : [130.81, 146.83, 196.0];
       const now = this.ctx.currentTime;
-      notes.forEach((freq, i) => {
+      melody.forEach((freq, i) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = i === melody.length - 1 ? "triangle" : "square";
+        osc.frequency.setValueAtTime(freq, now + i * 0.11);
+        gain.gain.setValueAtTime(i === melody.length - 1 ? 0.12 : 0.08, now + i * 0.11);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.11 + (i === melody.length - 1 ? 0.9 : 0.28));
+        osc.connect(gain);
+        gain.connect(this.outputNode);
+        osc.start(now + i * 0.11);
+        osc.stop(now + i * 0.11 + 0.95);
+      });
+      bassNotes.forEach((freq, i) => {
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
         osc.type = "triangle";
-        osc.frequency.setValueAtTime(freq, now + i * 0.09);
-        gain.gain.setValueAtTime(0.11, now + i * 0.09);
-        gain.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.09 + 0.45);
+        osc.frequency.setValueAtTime(freq, now + i * 0.22);
+        gain.gain.setValueAtTime(0.14, now + i * 0.22);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.22 + 0.36);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
-        osc.start(now + i * 0.09);
-        osc.stop(now + i * 0.09 + 0.48);
+        gain.connect(this.outputNode);
+        osc.start(now + i * 0.22);
+        osc.stop(now + i * 0.22 + 0.4);
       });
     }
   }
@@ -1063,6 +1296,12 @@
     sound.unlock();
     sound.toggleMute();
   });
+  const onVolumeInput = (e) => {
+    sound.unlock();
+    sound.setVolume(Number(e.target.value));
+  };
+  if (volumeSliderEl) volumeSliderEl.addEventListener("input", onVolumeInput);
+  if (pauseVolumeSliderEl) pauseVolumeSliderEl.addEventListener("input", onVolumeInput);
   pauseBtn.addEventListener("click", () => {
     if (state === STATE.PLAYING) pauseRace();
     else if (state === STATE.PAUSED) resumeRace();
@@ -2087,6 +2326,7 @@
   function goToStartScreen() {
     clearCountdownTimeout();
     state = STATE.START;
+    sound.stopMusic();
     sound.setJetIntensity(0, false);
     resetWorld(true);
     refreshStartBest();
@@ -2133,6 +2373,7 @@
     unlockBadgeEl.classList.add("hidden");
     applyLevelConfig(levelIndex);
     playLevelTransition(currentLevel);
+    sound.startMusic(currentLevelIndex);
     resetWorld(false);
     state = STATE.COUNTDOWN;
     countdownTimer = 2.6;
@@ -2155,6 +2396,7 @@
     if (state !== STATE.PLAYING) return;
     state = STATE.PAUSED;
     clearInputs();
+    sound.pauseMusic();
     sound.setJetIntensity(0, false);
     setOverlayVisibility();
   }
@@ -2162,6 +2404,7 @@
   function resumeRace() {
     if (state !== STATE.PAUSED) return;
     state = STATE.PLAYING;
+    sound.resumeMusic();
     setOverlayVisibility();
   }
 
@@ -2182,6 +2425,7 @@
     const isDangerEnd = outcome === "timeout" || outcome === "gameover";
     state = isDangerEnd ? STATE.GAME_OVER : STATE.LEVEL_COMPLETE;
     player.finishTime = raceTime;
+    sound.stopMusic();
     sound.setJetIntensity(0, false);
     clearInputs();
 

@@ -657,6 +657,96 @@ body {
   display: block;
 }
 
+/* ---------- Audio Volume Controls ---------- */
+.audio-controls {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 2px;
+  border-radius: var(--radius-pill);
+  background: rgba(11, 28, 51, 0.64);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.audio-controls .icon-btn {
+  width: 30px;
+  height: 30px;
+  border: none;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.volume-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 58px;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.22);
+  outline: none;
+  cursor: pointer;
+}
+
+.volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #fde047;
+  border: 2px solid #0f172a;
+  box-shadow: 0 0 8px rgba(253, 224, 71, 0.6);
+  transition: transform 120ms ease;
+}
+
+.volume-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+}
+
+.volume-slider::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #fde047;
+  border: 2px solid #0f172a;
+  box-shadow: 0 0 8px rgba(253, 224, 71, 0.6);
+}
+
+.volume-slider-lg {
+  width: 140px;
+}
+
+.pause-audio-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 18px;
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.pause-audio-label {
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(226, 232, 240, 0.8);
+}
+
+.pause-vol-pct {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #fde047;
+  min-width: 34px;
+  text-align: right;
+}
+
 /* ---------- Touch Boost Button ---------- */
 .touch-boost-btn {
   position: absolute;
@@ -1557,6 +1647,14 @@ body {
   .cp-banner {
     top: 146px;
     font-size: 0.72rem;
+  }
+
+  .audio-controls .volume-slider {
+    display: none;
+  }
+
+  .audio-controls {
+    padding: 2px;
   }
 
   .speed-pill {

@@ -85,18 +85,21 @@
             <div class="boost-fill" id="boostFill"></div>
           </div>
         </div>
-        <button type="button" class="icon-btn" id="muteBtn" aria-label="Toggle sound" title="Toggle sound (M)">
-          <svg class="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
-          </svg>
-          <svg class="icon-sound-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-            <line x1="23" y1="9" x2="17" y2="15"></line>
-            <line x1="17" y1="9" x2="23" y2="15"></line>
-          </svg>
-        </button>
+        <div class="audio-controls" role="group" aria-label="Audio controls">
+          <button type="button" class="icon-btn" id="muteBtn" aria-label="Toggle sound" title="Toggle mute (M)">
+            <svg class="icon-sound-on" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+            <svg class="icon-sound-off" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <line x1="23" y1="9" x2="17" y2="15"></line>
+              <line x1="17" y1="9" x2="23" y2="15"></line>
+            </svg>
+          </button>
+          <input type="range" class="volume-slider" id="volumeSlider" min="0" max="100" value="75" aria-label="Master volume" title="Master volume">
+        </div>
         <button type="button" class="icon-btn" id="pauseBtn" aria-label="Pause race" title="Pause (P)">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
             <rect x="6" y="4" width="4.5" height="16" rx="1.5"></rect>
@@ -245,6 +248,11 @@
           <span><kbd>A</kbd><kbd>D</kbd>: Move</span>
           <span><kbd>P</kbd>: Resume</span>
           <span><kbd>R</kbd>: Restart</span>
+        </div>
+        <div class="pause-audio-row">
+          <span class="pause-audio-label">Volume</span>
+          <input type="range" class="volume-slider volume-slider-lg" id="pauseVolumeSlider" min="0" max="100" value="75" aria-label="Volume">
+          <span class="mono pause-vol-pct" id="pauseVolumePct">75%</span>
         </div>
         <div class="actions stack-col">
           <button type="button" class="btn btn-primary" id="resumeBtn">
