@@ -2,6 +2,12 @@
   "use strict";
 
   // ---------------------------------------------------------------------------
+  // Utility Helpers (defined early so initialization helpers can use them)
+  // ---------------------------------------------------------------------------
+  const clamp = (val, min, max) => (val < min ? min : val > max ? max : val);
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  // ---------------------------------------------------------------------------
   // Constants & Configuration
   // ---------------------------------------------------------------------------
   const WORLD_H = 720;
@@ -488,8 +494,6 @@
   // ---------------------------------------------------------------------------
   // Utility Helpers
   // ---------------------------------------------------------------------------
-  const clamp = (val, min, max) => (val < min ? min : val > max ? max : val);
-  const lerp = (a, b, t) => a + (b - a) * t;
 
   function ordinal(n) {
     if (n === 1) return "st";
