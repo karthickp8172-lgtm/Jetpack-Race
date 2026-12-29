@@ -48,6 +48,9 @@
   const CP_MAX_SPEED_BONUS = 300;
   const CP_SMOOTH_BASE_BONUS = 120;
   const RING_BONUS_POINTS = 100;
+  const MAX_HP = 3;
+  const INVULN_DURATION = 1.45; // Invulnerability blink window after taking a hit
+  const HITSTOP_DURATION = 0.055; // Brief punchy impact freeze frame
   const BEST_TIME_KEY = "jetpack_race_best_time_v1";
   const BEST_SCORE_KEY = "jetpack_race_best_score_v1";
   const MUTE_KEY = "jetpack_race_muted_v1";
@@ -97,6 +100,10 @@
   const cpBannerEl = document.getElementById("cpBanner");
   const cpBannerTextEl = document.getElementById("cpBannerText");
   const statCheckpointsEl = document.getElementById("statCheckpoints");
+  const shieldPillEl = document.getElementById("shieldPill");
+  const hudShieldsEl = document.getElementById("hudShields");
+  const shieldIconEls = Array.from(hudShieldsEl.querySelectorAll(".shield-icon"));
+  const damageVignetteEl = document.getElementById("damageVignette");
 
   const startScreenEl = document.getElementById("startScreen");
   const startBestRowEl = document.getElementById("startBestRow");
@@ -367,6 +374,57 @@
       gain.connect(this.ctx.destination);
       osc.start(now);
       osc.stop(now + 0.18);
+    }
+
+    playHitImpact() {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      // Low crunch thump
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(185, now);
+      osc.frequency.exponentialRampToValueAtTime(38, now + 0.24);
+      gain.gain.setValueAtTime(0.16, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.26);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.28);
+
+      // Filtered noise burst for metallic impact
+      if (this.noiseBuffer) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = "bandpass";
+        filt.frequency.value = 680;
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.14, now);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        src.connect(filt);
+        filt.connect(nGain);
+        nGain.connect(this.ctx.destination);
+        src.start(now);
+        src.stop(now + 0.2);
+      }
+    }
+
+    playGameOver() {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      [330, 261.63, 220, 146.83].forEach((freq, i) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(freq, now + i * 0.11);
+        gain.gain.setValueAtTime(0.09, now + i * 0.11);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.11 + 0.36);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + i * 0.11);
+        osc.stop(now + i * 0.11 + 0.38);
+      });
     }
 
     playThud(intensity = 0.6) {
@@ -672,6 +730,88 @@
   let fuelStations = [];
   let checkpoints = [];
   let checkpointPipEls = [];
+  let obstacles = [];
+
+  function isClearOfKeyFeatures(x) {
+    if (x < 1450 || x > FINISH_X - 1350) return false;
+    for (const cp of checkpoints) {
+      if (Math.abs(x - cp.x) < 340) return false;
+    }
+    for (const st of fuelStations) {
+      if (Math.abs(x - st.x) < 260) return false;
+    }
+    return true;
+  }
+
+  function generateObstacles() {
+    const obRng = createRng(77243);
+    const list = [];
+    let x = 2100;
+    let idx = 0;
+
+    while (x < FINISH_X - 1500) {
+      if (isClearOfKeyFeatures(x)) {
+        const mod = idx % 3;
+        if (mod === 0) {
+          // Moving vertical patrol drone
+          const baseY = clamp(240 + obRng() * 210, CEILING_Y + 120, GROUND_Y - 120);
+          list.push({
+            type: "drone",
+            x,
+            baseX: x,
+            y: baseY,
+            baseY,
+            ampY: 65 + obRng() * 75,
+            speed: 1.55 + obRng() * 0.9,
+            phase: obRng() * Math.PI * 2,
+            radius: 25,
+            rotorPhase: obRng() * Math.PI * 2,
+            hitFlash: 0,
+            hitCooldown: 0,
+          });
+        } else if (mod === 1) {
+          // Pulsing plasma hazard barrier (always leaves >= 260px safe corridor)
+          const hangFromTop = obRng() > 0.5;
+          const barLen = 175 + obRng() * 65;
+          const y1 = hangFromTop ? CEILING_Y + 10 : GROUND_Y - 10 - barLen;
+          const y2 = hangFromTop ? CEILING_Y + 10 + barLen : GROUND_Y - 10;
+          list.push({
+            type: "barrier",
+            x,
+            y1,
+            y2,
+            halfWidth: 16,
+            pulse: obRng() * Math.PI * 2,
+            hitFlash: 0,
+            hitCooldown: 0,
+          });
+        } else {
+          // Dangerous spinning spiked mine / saw drifting smoothly
+          const baseY = clamp(200 + obRng() * 280, CEILING_Y + 110, GROUND_Y - 110);
+          list.push({
+            type: "mine",
+            x,
+            baseX: x,
+            y: baseY,
+            baseY,
+            ampX: 55 + obRng() * 45,
+            ampY: 42 + obRng() * 38,
+            speed: 1.7 + obRng() * 0.85,
+            phase: obRng() * Math.PI * 2,
+            spin: obRng() * Math.PI * 2,
+            radius: 24,
+            hitFlash: 0,
+            hitCooldown: 0,
+          });
+        }
+        idx++;
+        x += 1280 + obRng() * 620;
+      } else {
+        x += 340;
+      }
+    }
+    return list;
+  }
 
   function generateCheckpoints() {
     const patternMeters = [115, 245, 375, 505, 635, 765, 895, 1030];
@@ -786,6 +926,9 @@
       fuelEmpty: false,
       lowFuelWarned: false,
       fuelRefillFlash: 0,
+      hp: MAX_HP,
+      invulnTimer: 0,
+      damageFlashTimer: 0,
       stridePhase: 0,
       scarfPhase: Math.random() * Math.PI * 2,
       ringSurge: 0,
@@ -898,6 +1041,8 @@
   let ripples = [];
   let floatingTexts = [];
   let lowFuelBeepCooldown = 0;
+  let hitstopTimer = 0;
+  let damageVignetteTimer = 0;
   let nextCheckpointIndex = 0;
   let cpFlashTimer = 0;
   let cpMissedActive = false;
@@ -993,7 +1138,10 @@
     boostRings = generateCourseRings();
     fuelStations = generateFuelStations();
     checkpoints = generateCheckpoints();
+    obstacles = generateObstacles();
     buildCheckpointTrackPips();
+    hitstopTimer = 0;
+    damageVignetteTimer = 0;
     nextCheckpointIndex = 0;
     cpFlashTimer = 0;
     cpMissedActive = false;
@@ -1054,6 +1202,8 @@
     fuelWarningEl.classList.add("hidden");
     cpBannerEl.classList.add("hidden");
     fuelVignetteEl.classList.remove("low", "empty");
+    damageVignetteEl.classList.remove("flash");
+    shieldPillEl.classList.remove("hit");
     timerPillEl.classList.remove("bonus", "warn", "critical");
     scorePillEl.classList.remove("bump");
     hudSmoothChipEl.classList.add("hidden");
@@ -1098,7 +1248,9 @@
     countdownEl.style.animation = "";
   }
 
-  function finishRace(timedOut = false) {
+  function finishRace(outcome = "finish") {
+    if (outcome === true) outcome = "timeout";
+    if (outcome === false) outcome = "finish";
     state = STATE.FINISHED;
     player.finishTime = raceTime;
     sound.setJetIntensity(0, false);
@@ -1106,8 +1258,9 @@
 
     const rank = getPlayerRank();
     let isNewBestTime = false;
+    const isDangerEnd = outcome === "timeout" || outcome === "gameover";
 
-    if (!timedOut) {
+    if (outcome === "finish") {
       const timeBonus = Math.round(Math.max(0, timeLeft) * 25);
       const placeBonus = rank === 1 ? 500 : rank === 2 ? 250 : 100;
       addScore(timeBonus + placeBonus, false);
@@ -1121,11 +1274,17 @@
       spawnConfetti(player.x + 120, player.y - 40, 85);
       finishPlaceEl.textContent = `${rank}${ordinal(rank).toUpperCase()} PLACE`;
       finishTitleEl.textContent = rank === 1 ? "VICTORY!" : "FINISH!";
+    } else if (outcome === "gameover") {
+      sound.playGameOver();
+      finishPlaceEl.textContent = "SHIELD DEPLETED";
+      finishTitleEl.textContent = "GAME OVER";
     } else {
       sound.playFuelEmpty();
       finishPlaceEl.textContent = "COUNTDOWN ENDED";
       finishTitleEl.textContent = "TIME'S UP!";
     }
+
+    finishPlaceEl.classList.toggle("danger", isDangerEnd);
 
     const isNewBestScore = score > bestScore;
     if (isNewBestScore) {
@@ -1141,7 +1300,7 @@
 
     statScoreEl.textContent = score.toLocaleString();
     statBestScoreEl.textContent = bestScore.toLocaleString();
-    statTimeEl.textContent = timedOut ? "00:00.0" : formatTime(raceTime);
+    statTimeEl.textContent = outcome === "timeout" ? "00:00.0" : formatTime(raceTime);
     statBestEl.textContent = bestTime !== null ? formatTime(bestTime) : "--:--.-";
     statDistanceEl.textContent = `${distM} m`;
     statSpeedEl.textContent = `${Math.round(player.maxSpeed * 0.145)} km/h`;
@@ -1149,13 +1308,44 @@
     statSmoothBonusEl.textContent = `+${smoothBonusTotal.toLocaleString()}`;
     statRingsEl.textContent = `${player.ringsCollected} / ${boostRings.length}`;
     statCheckpointsEl.textContent = `${nextCheckpointIndex} / ${checkpoints.length}`;
-    restartBtn.querySelector("span").textContent = timedOut ? "TRY AGAIN" : "RACE AGAIN";
+    restartBtn.querySelector("span").textContent = isDangerEnd ? "TRY AGAIN" : "RACE AGAIN";
 
     hintToastEl.classList.add("hidden");
     fuelWarningEl.classList.add("hidden");
     cpBannerEl.classList.add("hidden");
     fuelVignetteEl.classList.remove("low", "empty");
+    damageVignetteEl.classList.remove("flash");
     setOverlayVisibility();
+  }
+
+  function spawnImpactExplosion(x, y, isFatal = false) {
+    const count = isFatal ? 44 : 24;
+    const palette = ["#ffffff", "#fde047", "#fb923c", "#ef4444", "#991b1b"];
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.3;
+      const spd = (isFatal ? 160 : 120) + Math.random() * (isFatal ? 290 : 210);
+      pushParticle({
+        x,
+        y,
+        vx: Math.cos(ang) * spd + player.vx * 0.18,
+        vy: Math.sin(ang) * spd,
+        size: (isFatal ? 4.8 : 3.5) + Math.random() * 4,
+        life: 0,
+        maxLife: (isFatal ? 0.55 : 0.36) + Math.random() * 0.25,
+        color: palette[i % palette.length],
+        type: i % 3 === 0 ? "smoke" : "spark",
+        shadeColor: "#334155",
+      });
+    }
+    ripples.push({
+      x,
+      y,
+      radius: 18,
+      maxRadius: isFatal ? 185 : 118,
+      life: 0,
+      maxLife: isFatal ? 0.55 : 0.38,
+      color: "#ef4444",
+    });
   }
 
   function spawnCheckpointBurst(x, y, isFinal = false) {
@@ -1703,6 +1893,12 @@
     if (player.fuelRefillFlash > 0) {
       player.fuelRefillFlash = Math.max(0, player.fuelRefillFlash - dt);
     }
+    if (player.invulnTimer > 0) {
+      player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+    }
+    if (player.damageFlashTimer > 0) {
+      player.damageFlashTimer = Math.max(0, player.damageFlashTimer - dt);
+    }
     if (lowFuelBeepCooldown > 0) {
       lowFuelBeepCooldown = Math.max(0, lowFuelBeepCooldown - dt);
     }
@@ -1959,10 +2155,15 @@
       }
     }
 
+    // Check collisions against moving drones, laser barriers, and hazard mines
+    if (checkObstacleCollisions()) {
+      return;
+    }
+
     // Require all checkpoints cleared in order before completing the race
     if (player.x >= FINISH_X) {
       if (nextCheckpointIndex >= checkpoints.length) {
-        finishRace();
+        finishRace("finish");
       } else {
         player.x = FINISH_X - 8;
         player.vx = Math.min(0, player.vx);
@@ -2039,6 +2240,63 @@
     }
   }
 
+  function checkObstacleCollisions() {
+    if (player.invulnTimer > 0) return false;
+    const pr = player.radius * 0.78; // Fair, slightly forgiving player hurtbox
+
+    for (const ob of obstacles) {
+      if (ob.hitCooldown > 0) continue;
+      let hit = false;
+
+      if (ob.type === "drone" || ob.type === "mine") {
+        const dx = player.x - ob.x;
+        const dy = player.y - ob.y;
+        const rr = ob.radius + pr;
+        hit = dx * dx + dy * dy <= rr * rr;
+      } else if (ob.type === "barrier") {
+        // Circle-vs-AABB closest-point collision against vertical plasma barrier
+        const cx = clamp(player.x, ob.x - ob.halfWidth, ob.x + ob.halfWidth);
+        const cy = clamp(player.y, ob.y1, ob.y2);
+        const dx = player.x - cx;
+        const dy = player.y - cy;
+        hit = dx * dx + dy * dy <= pr * pr;
+      }
+
+      if (hit) {
+        ob.hitFlash = 1;
+        ob.hitCooldown = 0.65;
+        player.hp = Math.max(0, player.hp - 1);
+        player.invulnTimer = INVULN_DURATION;
+        player.damageFlashTimer = 0.36;
+        damageVignetteTimer = 0.34;
+        hitstopTimer = HITSTOP_DURATION;
+        breakSmoothFlight();
+        triggerSquash(player, 1.18);
+
+        // Physical knockback away from obstacle
+        const pushDirY = ob.type === "barrier"
+          ? player.y < (ob.y1 + ob.y2) * 0.5 ? -1 : 1
+          : player.y <= ob.y ? -1 : 1;
+        player.vx = Math.max(240, player.vx * 0.62);
+        player.vy = pushDirY * 290;
+        screenShake = Math.max(screenShake, player.hp <= 0 ? 11 : 7.5);
+
+        const isFatal = player.hp <= 0;
+        spawnImpactExplosion(player.x, player.y, isFatal);
+        if (isFatal) {
+          spawnFloatingText(player.x, player.y - 54, "SHIELD BROKEN!", "#fca5a5");
+          finishRace("gameover");
+          return true;
+        } else {
+          sound.playHitImpact();
+          spawnFloatingText(player.x, player.y - 52, "-1 SHIELD!", "#fca5a5");
+          return false;
+        }
+      }
+    }
+    return false;
+  }
+
   function updateAmbientEffects(dt) {
     // Clouds drift
     for (const c of clouds) {
@@ -2068,6 +2326,28 @@
       if (cp.activateAnim > 0) cp.activateAnim = Math.max(0, cp.activateAnim - dt * 1.55);
       if (cp.lockAnim > 0) cp.lockAnim = Math.max(0, cp.lockAnim - dt * 2.4);
       if (cp.warnCooldown > 0) cp.warnCooldown = Math.max(0, cp.warnCooldown - dt);
+    }
+
+    // Moving obstacles, spinning mines, and barrier pulses
+    for (const ob of obstacles) {
+      if (ob.hitFlash > 0) ob.hitFlash = Math.max(0, ob.hitFlash - dt * 2.8);
+      if (ob.hitCooldown > 0) ob.hitCooldown = Math.max(0, ob.hitCooldown - dt);
+      if (ob.type === "drone") {
+        ob.phase += dt * ob.speed;
+        ob.rotorPhase += dt * 18;
+        ob.y = clamp(ob.baseY + Math.sin(ob.phase) * ob.ampY, CEILING_Y + 42, GROUND_Y - 42);
+      } else if (ob.type === "barrier") {
+        ob.pulse += dt * 5.2;
+      } else if (ob.type === "mine") {
+        ob.phase += dt * ob.speed;
+        ob.spin += dt * 3.8;
+        ob.x = ob.baseX + Math.sin(ob.phase) * ob.ampX;
+        ob.y = clamp(ob.baseY + Math.sin(ob.phase * 2) * ob.ampY, CEILING_Y + 40, GROUND_Y - 40);
+      }
+    }
+
+    if (damageVignetteTimer > 0) {
+      damageVignetteTimer = Math.max(0, damageVignetteTimer - dt);
     }
 
     // Floating world feedback text
@@ -2248,6 +2528,12 @@
     }
 
     if (state === STATE.PLAYING) {
+      if (hitstopTimer > 0) {
+        hitstopTimer = Math.max(0, hitstopTimer - dt);
+        screenShake = Math.max(0, screenShake - dt * 10);
+        return;
+      }
+
       raceTime += dt;
       timeLeft = Math.max(0, timeLeft - dt);
 
@@ -2263,7 +2549,7 @@
       }
 
       if (timeLeft <= 0) {
-        finishRace(true);
+        finishRace("timeout");
         return;
       }
 
@@ -2411,6 +2697,16 @@
     if (showCpBanner) {
       cpBannerTextEl.textContent = `MISSED CP ${nextCheckpointIndex + 1} — HOLD ← TO GO BACK`;
     }
+
+    // Shield integrity & impact vignette
+    shieldIconEls.forEach((el, idx) => {
+      const alive = idx < player.hp;
+      el.classList.toggle("active", alive && player.hp > 1);
+      el.classList.toggle("danger", alive && player.hp === 1);
+    });
+    hudShieldsEl.setAttribute("aria-label", `Shields remaining: ${player.hp}`);
+    shieldPillEl.classList.toggle("hit", player.damageFlashTimer > 0);
+    damageVignetteEl.classList.toggle("flash", state === STATE.PLAYING && damageVignetteTimer > 0);
   }
 
   // ---------------------------------------------------------------------------
@@ -2448,6 +2744,7 @@
     drawGroundBoundary();
     drawFuelStations();
     drawCheckpoints(false);
+    drawObstacles();
     drawRacerShadows();
     drawParticles();
 
@@ -2954,6 +3251,159 @@
         ctx.roundRect(sx - 13, hoverY - 17, 26, 34, 6);
         ctx.fill();
         drawFuelDropIcon(sx, hoverY, 10, st.used ? "#94a3b8" : "#6ee7b7");
+      }
+
+      ctx.restore();
+    }
+  }
+
+  function drawObstacles() {
+    for (const ob of obstacles) {
+      const sx = ob.x - cameraX;
+      if (sx < -140 || sx > view.worldW + 140) continue;
+
+      ctx.save();
+      if (ob.type === "drone") {
+        // Vertical patrol track tether hint
+        ctx.strokeStyle = "rgba(239, 68, 68, 0.22)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 8]);
+        ctx.beginPath();
+        ctx.moveTo(sx, ob.baseY - ob.ampY);
+        ctx.lineTo(sx, ob.baseY + ob.ampY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.translate(sx, ob.y);
+
+        // Danger aura
+        const aura = ctx.createRadialGradient(0, 0, 8, 0, 0, 44);
+        aura.addColorStop(0, "rgba(239, 68, 68, 0.42)");
+        aura.addColorStop(1, "rgba(239, 68, 68, 0)");
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(0, 0, 44, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Twin spinning rotor blades
+        [-22, 22].forEach((rx) => {
+          const blurW = 8 + Math.abs(Math.sin(ob.rotorPhase + rx)) * 12;
+          ctx.fillStyle = "rgba(226, 232, 240, 0.72)";
+          ctx.fillRect(rx - blurW, -20, blurW * 2, 3.5);
+          ctx.fillStyle = "#334155";
+          ctx.fillRect(rx - 3, -17, 6, 10);
+        });
+
+        // Armored drone chassis
+        ctx.fillStyle = ob.hitFlash > 0 ? "#ffffff" : "#1e293b";
+        ctx.beginPath();
+        ctx.roundRect(-24, -12, 48, 24, 10);
+        ctx.fill();
+        ctx.strokeStyle = "#ef4444";
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+
+        // Hazard chevron stripe
+        ctx.fillStyle = "#fbbf24";
+        ctx.fillRect(-14, 4, 28, 4);
+
+        // Glowing crimson scanner eye
+        ctx.fillStyle = "#ef4444";
+        ctx.beginPath();
+        ctx.arc(-8, -2, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#fef08a";
+        ctx.beginPath();
+        ctx.arc(-9.5, -3.5, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (ob.type === "barrier") {
+        const flicker = 0.72 + Math.sin(ob.pulse) * 0.24;
+        const beamH = ob.y2 - ob.y1;
+
+        // Soft glowing plasma field
+        const glow = ctx.createLinearGradient(sx - 28, 0, sx + 28, 0);
+        glow.addColorStop(0, "rgba(239, 68, 68, 0)");
+        glow.addColorStop(0.5, `rgba(239, 68, 68, ${0.42 * flicker})`);
+        glow.addColorStop(1, "rgba(239, 68, 68, 0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(sx - 28, ob.y1, 56, beamH);
+
+        // Core jagged laser beam
+        ctx.fillStyle = ob.hitFlash > 0 ? "#ffffff" : `rgba(248, 113, 113, ${0.85 * flicker})`;
+        ctx.fillRect(sx - 7, ob.y1, 14, beamH);
+        ctx.fillStyle = "#fef08a";
+        ctx.fillRect(sx - 2.5, ob.y1, 5, beamH);
+
+        // Energy crackling rings along beam
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.7)";
+        ctx.lineWidth = 2;
+        for (let y = ob.y1 + 26; y < ob.y2 - 20; y += 36) {
+          const wob = Math.sin(ob.pulse * 2 + y * 0.08) * 5;
+          ctx.beginPath();
+          ctx.moveTo(sx - 11 + wob, y);
+          ctx.lineTo(sx + 11 + wob, y + 6);
+          ctx.stroke();
+        }
+
+        // Yellow/black industrial emitter end-caps
+        [ob.y1, ob.y2].forEach((ey, i) => {
+          ctx.fillStyle = "#0f172a";
+          ctx.beginPath();
+          ctx.roundRect(sx - 20, i === 0 ? ey - 10 : ey - 8, 40, 18, 6);
+          ctx.fill();
+          ctx.fillStyle = "#facc15";
+          ctx.fillRect(sx - 14, i === 0 ? ey - 6 : ey - 4, 10, 10);
+          ctx.fillRect(sx + 4, i === 0 ? ey - 6 : ey - 4, 10, 10);
+          ctx.strokeStyle = "#ef4444";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(sx - 20, i === 0 ? ey - 10 : ey - 8, 40, 18);
+        });
+      } else if (ob.type === "mine") {
+        ctx.translate(sx, ob.y);
+
+        // Pulsing danger halo
+        const pulse = 0.65 + Math.sin(ob.phase * 2.5) * 0.3;
+        const aura = ctx.createRadialGradient(0, 0, 6, 0, 0, 42);
+        aura.addColorStop(0, `rgba(239, 68, 68, ${0.46 * pulse})`);
+        aura.addColorStop(1, "rgba(239, 68, 68, 0)");
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(0, 0, 42, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rotating spiked teeth ring
+        ctx.save();
+        ctx.rotate(ob.spin);
+        ctx.fillStyle = ob.hitFlash > 0 ? "#ffffff" : "#94a3b8";
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 1.8;
+        const spikes = 8;
+        for (let i = 0; i < spikes; i++) {
+          ctx.rotate((Math.PI * 2) / spikes);
+          ctx.beginPath();
+          ctx.moveTo(-5, -16);
+          ctx.lineTo(0, -29);
+          ctx.lineTo(5, -16);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Armored core sphere
+        ctx.fillStyle = ob.hitFlash > 0 ? "#ffffff" : "#1f2937";
+        ctx.beginPath();
+        ctx.arc(0, 0, 19, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#ef4444";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // Flashing danger beacon core
+        ctx.fillStyle = pulse > 0.72 ? "#fef08a" : "#ef4444";
+        ctx.beginPath();
+        ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+        ctx.fill();
       }
 
       ctx.restore();
@@ -3645,6 +4095,16 @@
     const p = computePose(r);
     const isTurbo = r.flamePower > 1.15;
 
+    // Temporary invulnerability blink & hit-damage aura animation
+    const blinkOut =
+      r.isPlayer &&
+      r.invulnTimer > 0 &&
+      Math.floor(r.invulnTimer * 18) % 2 === 0;
+    if (blinkOut) {
+      ctx.save();
+      ctx.globalAlpha = 0.42;
+    }
+
     // 1. Flowing tapered racing scarf in world space behind the character
     drawScarfRibbon(r);
 
@@ -3653,6 +4113,17 @@
     ctx.translate(sx, r.y + p.torsoY);
     ctx.rotate(r.tilt);
     ctx.scale(r.scaleX, r.scaleY);
+
+    if (r.isPlayer && r.damageFlashTimer > 0) {
+      const hitGlow = ctx.createRadialGradient(0, 0, 6, 0, 0, 46);
+      hitGlow.addColorStop(0, "rgba(255, 255, 255, 0.75)");
+      hitGlow.addColorStop(0.55, "rgba(239, 68, 68, 0.52)");
+      hitGlow.addColorStop(1, "rgba(239, 68, 68, 0)");
+      ctx.fillStyle = hitGlow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 46, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // --- Back Arm ---
     drawArticulatedLimb(3, -5, p.backElbowX, p.backElbowY, p.backHandX, p.backHandY, 5.6, c.suitDark, "#334155");
@@ -3943,6 +4414,9 @@
 
     ctx.restore(); // end helmet
     ctx.restore(); // end racer local transform
+    if (blinkOut) {
+      ctx.restore(); // end damage blink alpha
+    }
 
     // 3. Compact overhead callout tag
     if (state === STATE.COUNTDOWN || state === STATE.PLAYING || state === STATE.PAUSED) {

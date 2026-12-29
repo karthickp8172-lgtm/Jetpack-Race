@@ -354,6 +354,59 @@ body {
   animation: vignettePulse 0.55s ease-in-out infinite alternate;
 }
 
+.shield-pill {
+  padding: 6px 10px;
+  border-color: rgba(56, 189, 248, 0.45);
+  transition: border-color 180ms ease, box-shadow 180ms ease, transform 150ms ease;
+}
+
+.shield-pill.hit {
+  border-color: rgba(239, 68, 68, 0.95);
+  box-shadow: 0 0 22px rgba(239, 68, 68, 0.72);
+  transform: scale(1.08);
+}
+
+.shield-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.shield-icon {
+  color: rgba(148, 163, 184, 0.34);
+  transition: color 180ms ease, transform 180ms ease, filter 180ms ease;
+}
+
+.shield-icon.active {
+  color: #38bdf8;
+  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.65));
+}
+
+.shield-icon.danger {
+  color: #f87171;
+  filter: drop-shadow(0 0 6px rgba(248, 113, 113, 0.8));
+}
+
+.damage-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 7;
+  opacity: 0;
+  background: radial-gradient(circle at center, rgba(239, 68, 68, 0) 42%, rgba(220, 38, 38, 0.65) 100%);
+  transition: opacity 120ms ease-out;
+}
+
+.damage-vignette.flash {
+  opacity: 1;
+}
+
+.finish-place.danger {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fecaca;
+}
+
 @keyframes vignettePulse {
   from { opacity: 0.32; }
   to { opacity: 0.85; }
