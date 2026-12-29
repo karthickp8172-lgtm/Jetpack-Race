@@ -22,6 +22,10 @@
           <span class="label">TIME</span>
           <span class="value mono" id="hudTime">00:00.0</span>
         </div>
+        <div class="hud-pill cp-pill" id="cpPill" title="Checkpoints cleared in order">
+          <span class="label">CP</span>
+          <span class="value mono" id="hudCheckpoints">0/8</span>
+        </div>
       </div>
 
       <div class="hud-center">
@@ -32,6 +36,7 @@
           </div>
           <div class="track-bar">
             <div class="track-fill" id="trackFill"></div>
+            <div class="track-checkpoints" id="trackCheckpoints" aria-hidden="true"></div>
             <div class="track-marker rival-marker" id="rivalMarker0" title="Rival Nova"></div>
             <div class="track-marker rival-marker" id="rivalMarker1" title="Rival Aero"></div>
             <div class="track-marker player-marker" id="playerMarker" title="You"></div>
@@ -92,6 +97,11 @@
         <path d="M12 2.4C12 2.4 5 10.2 5 15a7 7 0 0 0 14 0c0-4.8-7-12.6-7-12.6z"></path>
       </svg>
       <span id="fuelWarningText">LOW FUEL</span>
+    </div>
+
+    <!-- Checkpoint Alert Banner (Missed / Out-of-order / Activated) -->
+    <div class="cp-banner hidden" id="cpBanner" role="status" aria-live="polite">
+      <span id="cpBannerText">MISSED CP 1 — HOLD ←</span>
     </div>
 
     <!-- Subtle bottom-right mobile boost button (shown on touch devices during play) -->
@@ -175,6 +185,10 @@
           <div class="stat-card">
             <span class="stat-label">Rings</span>
             <span class="stat-value mono" id="statRings">0 / 0</span>
+          </div>
+          <div class="stat-card stat-card-wide">
+            <span class="stat-label">Checkpoints Cleared</span>
+            <span class="stat-value mono" id="statCheckpoints">0 / 8</span>
           </div>
         </div>
 

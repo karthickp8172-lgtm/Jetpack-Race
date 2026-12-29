@@ -349,6 +349,100 @@ body {
   background: linear-gradient(90deg, var(--accent-orange), var(--accent-amber));
 }
 
+.track-checkpoints {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.track-cp-pip {
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  border-radius: 1.5px;
+  background: rgba(148, 163, 184, 0.72);
+  border: 1.5px solid rgba(15, 23, 42, 0.75);
+  z-index: 1;
+  transition: background 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+
+.track-cp-pip.next {
+  width: 10px;
+  height: 10px;
+  background: #fde047;
+  border-color: #fff;
+  box-shadow: 0 0 10px rgba(253, 224, 71, 0.9);
+}
+
+.track-cp-pip.done {
+  background: #34d399;
+  border-color: #ecfdf5;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.8);
+}
+
+.track-cp-pip.missed {
+  background: #ef4444;
+  border-color: #fecaca;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.95);
+}
+
+.cp-pill {
+  border-color: rgba(253, 224, 71, 0.42);
+  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+.cp-pill .value {
+  color: #fef08a;
+}
+
+.cp-pill.flash {
+  border-color: rgba(52, 211, 153, 0.95);
+  box-shadow: 0 0 22px rgba(52, 211, 153, 0.7);
+  transform: scale(1.06);
+}
+
+.cp-pill.flash .value {
+  color: #6ee7b7;
+}
+
+.cp-pill.missed {
+  border-color: rgba(239, 68, 68, 0.95);
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.6);
+  animation: fuelPulse 0.55s ease-in-out infinite alternate;
+}
+
+.cp-pill.missed .value {
+  color: #fca5a5;
+}
+
+.cp-banner {
+  position: absolute;
+  top: 112px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  border-radius: var(--radius-pill);
+  background: rgba(153, 27, 27, 0.9);
+  border: 1.5px solid rgba(253, 224, 71, 0.85);
+  color: #fef08a;
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  box-shadow: 0 10px 26px rgba(127, 29, 29, 0.45);
+  pointer-events: none;
+  z-index: 12;
+  animation: warnBounce 0.6s ease-in-out infinite alternate;
+}
+
+.stat-card-wide {
+  grid-column: span 2;
+}
+
 .track-marker {
   position: absolute;
   top: 50%;
@@ -830,6 +924,11 @@ body {
 
   .fuel-warning {
     top: 108px;
+  }
+
+  .cp-banner {
+    top: 146px;
+    font-size: 0.72rem;
   }
 
   .speed-pill {

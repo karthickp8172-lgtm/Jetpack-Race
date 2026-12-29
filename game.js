@@ -79,6 +79,12 @@
   const fuelVignetteEl = document.getElementById("fuelVignette");
   const fuelWarningEl = document.getElementById("fuelWarning");
   const fuelWarningTextEl = document.getElementById("fuelWarningText");
+  const cpPillEl = document.getElementById("cpPill");
+  const hudCheckpointsEl = document.getElementById("hudCheckpoints");
+  const trackCheckpointsEl = document.getElementById("trackCheckpoints");
+  const cpBannerEl = document.getElementById("cpBanner");
+  const cpBannerTextEl = document.getElementById("cpBannerText");
+  const statCheckpointsEl = document.getElementById("statCheckpoints");
 
   const startScreenEl = document.getElementById("startScreen");
   const startBestRowEl = document.getElementById("startBestRow");
@@ -309,6 +315,40 @@
       gain.connect(this.ctx.destination);
       osc.start(now);
       osc.stop(now + 0.36);
+    }
+
+    playCheckpointPass(isFinal = false) {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const notes = isFinal ? [523.25, 659.25, 783.99, 1046.5, 1318.5] : [587.33, 880, 1174.66];
+      notes.forEach((freq, i) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + i * 0.048);
+        gain.gain.setValueAtTime(0.1, now + i * 0.048);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.048 + 0.28);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + i * 0.048);
+        osc.stop(now + i * 0.048 + 0.3);
+      });
+    }
+
+    playCheckpointLocked() {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(175, now);
+      osc.frequency.linearRampToValueAtTime(125, now + 0.14);
+      gain.gain.setValueAtTime(0.07, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.18);
     }
 
     playThud(intensity = 0.6) {
@@ -612,6 +652,39 @@
 
   let boostRings = [];
   let fuelStations = [];
+  let checkpoints = [];
+  let checkpointPipEls = [];
+
+  function generateCheckpoints() {
+    const patternMeters = [115, 245, 375, 505, 635, 765, 895, 1030];
+    const patternHeights = [355, 225, 430, 275, 445, 235, 365, 300];
+    return patternMeters.map((m, idx) => ({
+      index: idx,
+      number: idx + 1,
+      x: m * PIXELS_PER_METER,
+      baseY: clamp(patternHeights[idx], CEILING_Y + 125, GROUND_Y - 125),
+      halfHeight: 82,
+      activated: false,
+      missed: false,
+      pulse: idx * 0.85,
+      activateAnim: 0,
+      lockAnim: 0,
+      warnCooldown: 0,
+    }));
+  }
+
+  function buildCheckpointTrackPips() {
+    trackCheckpointsEl.innerHTML = "";
+    checkpointPipEls = checkpoints.map((cp) => {
+      const pip = document.createElement("span");
+      pip.className = "track-cp-pip";
+      const pct = clamp((cp.x / FINISH_X) * 100, 0, 100);
+      pip.style.left = `${pct}%`;
+      pip.title = `Checkpoint ${cp.number}`;
+      trackCheckpointsEl.appendChild(pip);
+      return pip;
+    });
+  }
 
   function generateCourseRings() {
     const courseRng = createRng(90421);
@@ -807,6 +880,9 @@
   let ripples = [];
   let floatingTexts = [];
   let lowFuelBeepCooldown = 0;
+  let nextCheckpointIndex = 0;
+  let cpFlashTimer = 0;
+  let cpMissedActive = false;
   let cameraX = 0;
   let raceTime = 0;
   let countdownTimer = 0;
@@ -860,6 +936,11 @@
 
     boostRings = generateCourseRings();
     fuelStations = generateFuelStations();
+    checkpoints = generateCheckpoints();
+    buildCheckpointTrackPips();
+    nextCheckpointIndex = 0;
+    cpFlashTimer = 0;
+    cpMissedActive = false;
     particles = [];
     confetti = [];
     ripples = [];
@@ -904,6 +985,7 @@
     refreshStartBest();
     hintToastEl.classList.add("hidden");
     fuelWarningEl.classList.add("hidden");
+    cpBannerEl.classList.add("hidden");
     fuelVignetteEl.classList.remove("low", "empty");
     setOverlayVisibility();
   }
@@ -969,11 +1051,37 @@
     statBestEl.textContent = formatTime(bestTime);
     statSpeedEl.textContent = `${Math.round(player.maxSpeed * 0.145)} km/h`;
     statRingsEl.textContent = `${player.ringsCollected} / ${boostRings.length}`;
+    statCheckpointsEl.textContent = `${nextCheckpointIndex} / ${checkpoints.length}`;
 
     hintToastEl.classList.add("hidden");
     fuelWarningEl.classList.add("hidden");
+    cpBannerEl.classList.add("hidden");
     fuelVignetteEl.classList.remove("low", "empty");
     setOverlayVisibility();
+  }
+
+  function spawnCheckpointBurst(x, y, isFinal = false) {
+    const count = isFinal ? 36 : 26;
+    const palette = isFinal
+      ? ["#34d399", "#fde047", "#38bdf8", "#ffffff"]
+      : ["#fde047", "#34d399", "#ffffff"];
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.2;
+      const spd = 120 + Math.random() * 240;
+      pushParticle({
+        x: x + (Math.random() - 0.5) * 20,
+        y: y + (Math.random() - 0.5) * 70,
+        vx: Math.cos(ang) * spd + player.vx * 0.18,
+        vy: Math.sin(ang) * spd,
+        size: 3.5 + Math.random() * 3.8,
+        life: 0,
+        maxLife: 0.48 + Math.random() * 0.26,
+        color: palette[i % palette.length],
+        type: "spark",
+      });
+    }
+    ripples.push({ x, y, radius: 34, maxRadius: 165, life: 0, maxLife: 0.54, color: "#fde047" });
+    ripples.push({ x, y, radius: 22, maxRadius: 120, life: 0, maxLife: 0.42, color: "#34d399" });
   }
 
   function spawnFloatingText(x, y, text, color = "#6ee7b7") {
@@ -1425,12 +1533,19 @@
   function stepPlayerPhysics(stepDt, thrust, moveLeft, moveRight) {
     // --- Horizontal forces: cruise throttle + manual acceleration + air resistance ---
     let targetVx = BASE_CRUISE_VX;
-    if (moveRight) targetVx = MAX_MANUAL_VX;
-    else if (moveLeft) targetVx = MIN_VX;
+    if (cpMissedActive) {
+      // Allow smooth reverse flight back to a missed checkpoint
+      if (moveLeft) targetVx = -460;
+      else if (moveRight) targetVx = 240;
+      else targetVx = 90;
+    } else {
+      if (moveRight) targetVx = MAX_MANUAL_VX;
+      else if (moveLeft) targetVx = MIN_VX;
+    }
 
-    if (!player.grounded && !moveLeft) targetVx += 38;
-    if (player.boosting) targetVx += TURBO_BONUS_VX;
-    if (player.ringSurge > 0) targetVx += 250;
+    if (!cpMissedActive && !player.grounded && !moveLeft) targetVx += 38;
+    if (!cpMissedActive && player.boosting) targetVx += TURBO_BONUS_VX;
+    if (!cpMissedActive && player.ringSurge > 0) targetVx += 250;
 
     // Steady cruise equilibrium force offsets aerodynamic drag cleanly
     const dragX =
@@ -1443,12 +1558,13 @@
 
     let driveAx = (targetVx - player.vx) * HORIZ_CRUISE_GAIN + eqDrag;
     if (moveRight) driveAx += HORIZ_ACCEL_FORWARD * 0.52;
-    if (moveLeft) driveAx -= HORIZ_BRAKE_DECEL * 0.48;
-    if (player.boosting) driveAx += 420;
-    if (player.ringSurge > 0) driveAx += 310;
+    if (moveLeft) driveAx -= HORIZ_BRAKE_DECEL * (cpMissedActive ? 0.9 : 0.48);
+    if (!cpMissedActive && player.boosting) driveAx += 420;
+    if (!cpMissedActive && player.ringSurge > 0) driveAx += 310;
 
+    const minSpeedLimit = cpMissedActive ? -520 : MIN_VX * 0.72;
     const netAx = driveAx - dragX - groundDrag;
-    player.vx = clamp(player.vx + netAx * stepDt, MIN_VX * 0.72, MAX_ABS_VX);
+    player.vx = clamp(player.vx + netAx * stepDt, minSpeedLimit, MAX_ABS_VX);
     player.x += player.vx * stepDt;
 
     // --- Vertical forces: gravity + jetpack thrust + air resistance ---
@@ -1624,8 +1740,70 @@
       }
     }
 
+    // Check floating checkpoints in strict sequential order
+    if (cpFlashTimer > 0) cpFlashTimer = Math.max(0, cpFlashTimer - dt);
+    cpMissedActive = false;
+    for (const cp of checkpoints) {
+      if (cp.activated) continue;
+      const hoverY = cp.baseY + Math.sin(cp.pulse) * 9;
+      const inGateX = Math.abs(player.x - cp.x) <= 46;
+      const inGateY = Math.abs(player.y - hoverY) <= cp.halfHeight + player.radius * 0.5;
+
+      if (cp.index === nextCheckpointIndex) {
+        if (inGateX && inGateY) {
+          cp.activated = true;
+          cp.missed = false;
+          cp.activateAnim = 1;
+          nextCheckpointIndex++;
+          cpFlashTimer = 0.75;
+          const isFinal = nextCheckpointIndex === checkpoints.length;
+          player.boostEnergy = Math.min(100, player.boostEnergy + 12);
+          screenShake = Math.max(screenShake, isFinal ? 4.2 : 2.6);
+          sound.playCheckpointPass(isFinal);
+          spawnCheckpointBurst(cp.x, hoverY, isFinal);
+          spawnFloatingText(
+            cp.x,
+            hoverY - cp.halfHeight - 24,
+            isFinal ? "ALL CHECKPOINTS CLEARED!" : `CHECKPOINT ${cp.number}/${checkpoints.length}!`,
+            isFinal ? "#fde047" : "#6ee7b7"
+          );
+        } else if (player.x > cp.x + 56) {
+          if (!cp.missed) {
+            cp.missed = true;
+            cp.lockAnim = 1;
+            sound.playCheckpointLocked();
+            spawnFloatingText(player.x, player.y - 54, `MISSED CP ${cp.number}!`, "#fca5a5");
+          }
+          cpMissedActive = true;
+        }
+      } else if (cp.index > nextCheckpointIndex && inGateX && inGateY && cp.warnCooldown <= 0) {
+        cp.lockAnim = 1;
+        cp.warnCooldown = 1.4;
+        sound.playCheckpointLocked();
+        spawnFloatingText(
+          cp.x,
+          hoverY - cp.halfHeight - 20,
+          `PASS CP ${nextCheckpointIndex + 1} FIRST!`,
+          "#fca5a5"
+        );
+      }
+    }
+
+    // Require all checkpoints cleared in order before completing the race
     if (player.x >= FINISH_X) {
-      finishRace();
+      if (nextCheckpointIndex >= checkpoints.length) {
+        finishRace();
+      } else {
+        player.x = FINISH_X - 8;
+        player.vx = Math.min(0, player.vx);
+        cpMissedActive = true;
+        const reqCp = checkpoints[nextCheckpointIndex];
+        if (reqCp && !reqCp.missed) {
+          reqCp.missed = true;
+          sound.playCheckpointLocked();
+          spawnFloatingText(player.x, player.y - 56, `CLEAR CP ${reqCp.number} TO FINISH!`, "#fde047");
+        }
+      }
     }
   }
 
@@ -1712,6 +1890,14 @@
     for (const st of fuelStations) {
       st.pulse += dt * 3.1;
       if (st.refillAnim > 0) st.refillAnim = Math.max(0, st.refillAnim - dt * 2.2);
+    }
+
+    // Floating checkpoint animations
+    for (const cp of checkpoints) {
+      cp.pulse += dt * 2.6;
+      if (cp.activateAnim > 0) cp.activateAnim = Math.max(0, cp.activateAnim - dt * 1.55);
+      if (cp.lockAnim > 0) cp.lockAnim = Math.max(0, cp.lockAnim - dt * 2.4);
+      if (cp.warnCooldown > 0) cp.warnCooldown = Math.max(0, cp.warnCooldown - dt);
     }
 
     // Floating world feedback text
@@ -1896,7 +2082,9 @@
       updatePlayer(dt);
       updateRivals(dt);
 
-      const leadOffset = Math.min(view.worldW * 0.28, 320);
+      const leadOffset = cpMissedActive
+        ? Math.min(view.worldW * 0.56, 640)
+        : Math.min(view.worldW * 0.28, 320);
       const targetCamX = player.x - leadOffset;
       cameraX = lerp(cameraX, targetCamX, 1 - Math.exp(-9 * dt));
 
@@ -2000,6 +2188,25 @@
 
     fuelVignetteEl.classList.toggle("empty", state === STATE.PLAYING && isEmpty);
     fuelVignetteEl.classList.toggle("low", state === STATE.PLAYING && isLow);
+
+    // Checkpoint progress & track-bar pips
+    hudCheckpointsEl.textContent = `${nextCheckpointIndex}/${checkpoints.length}`;
+    cpPillEl.classList.toggle("flash", cpFlashTimer > 0);
+    cpPillEl.classList.toggle("missed", cpMissedActive);
+
+    checkpoints.forEach((cp, idx) => {
+      const pip = checkpointPipEls[idx];
+      if (!pip) return;
+      pip.classList.toggle("done", cp.activated);
+      pip.classList.toggle("missed", !cp.activated && cp.missed);
+      pip.classList.toggle("next", !cp.activated && !cp.missed && idx === nextCheckpointIndex);
+    });
+
+    const showCpBanner = state === STATE.PLAYING && cpMissedActive && nextCheckpointIndex < checkpoints.length;
+    cpBannerEl.classList.toggle("hidden", !showCpBanner);
+    if (showCpBanner) {
+      cpBannerTextEl.textContent = `MISSED CP ${nextCheckpointIndex + 1} — HOLD ← TO GO BACK`;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -2036,6 +2243,7 @@
     drawBoostRings(false); // Back half of ring ellipses
     drawGroundBoundary();
     drawFuelStations();
+    drawCheckpoints(false);
     drawRacerShadows();
     drawParticles();
 
@@ -2045,11 +2253,13 @@
     }
     drawRacer(player);
 
-    // Draw front half of boost rings for true depth!
+    // Draw front half of boost rings & checkpoint front pylons for depth
     drawBoostRings(true);
+    drawCheckpoints(true);
 
     drawRipples();
     drawSpeedLines();
+    drawCheckpointIndicator();
     drawFloatingTexts();
     drawConfetti();
 
@@ -2542,6 +2752,239 @@
         drawFuelDropIcon(sx, hoverY, 10, st.used ? "#94a3b8" : "#6ee7b7");
       }
 
+      ctx.restore();
+    }
+  }
+
+  function drawCheckpoints(frontLayer) {
+    for (const cp of checkpoints) {
+      const sx = cp.x - cameraX;
+      if (sx < -140 || sx > view.worldW + 140) continue;
+
+      const hoverY = cp.baseY + Math.sin(cp.pulse) * 9;
+      const topY = hoverY - cp.halfHeight;
+      const botY = hoverY + cp.halfHeight;
+      const isNext = !cp.activated && cp.index === nextCheckpointIndex;
+      const isDone = cp.activated;
+      const isMissed = !cp.activated && cp.missed;
+      const pulse = 0.65 + Math.sin(cp.pulse * 2.1) * 0.3;
+
+      const mainColor = isDone
+        ? "#34d399"
+        : isMissed
+        ? "#ef4444"
+        : cp.lockAnim > 0
+        ? "#f87171"
+        : isNext
+        ? "#fde047"
+        : "#64748b";
+      const glowColor = isDone
+        ? "52, 211, 153"
+        : isMissed
+        ? "239, 68, 68"
+        : isNext
+        ? "253, 224, 71"
+        : "148, 163, 184";
+
+      ctx.save();
+
+      if (!frontLayer) {
+        // Subtle vertical ground beacon under the active next checkpoint for effortless sightline
+        if (isNext || isMissed) {
+          const guide = ctx.createLinearGradient(0, botY, 0, GROUND_Y);
+          guide.addColorStop(0, `rgba(${glowColor}, ${0.32 * pulse})`);
+          guide.addColorStop(1, `rgba(${glowColor}, 0.04)`);
+          ctx.fillStyle = guide;
+          ctx.fillRect(sx - 18, botY, 36, Math.max(0, GROUND_Y - botY));
+        }
+
+        // Translucent glowing energy gate curtain
+        const curtainW = isNext ? 34 : 26;
+        const curtainAlpha = isDone
+          ? 0.22 + cp.activateAnim * 0.55
+          : isMissed
+          ? 0.34 * pulse
+          : isNext
+          ? 0.24 + 0.14 * pulse
+          : 0.12;
+        const curtain = ctx.createLinearGradient(sx - curtainW, 0, sx + curtainW, 0);
+        curtain.addColorStop(0, `rgba(${glowColor}, 0)`);
+        curtain.addColorStop(0.5, `rgba(${glowColor}, ${curtainAlpha})`);
+        curtain.addColorStop(1, `rgba(${glowColor}, 0)`);
+        ctx.fillStyle = curtain;
+        ctx.fillRect(sx - curtainW, topY, curtainW * 2, cp.halfHeight * 2);
+
+        // Animated direction chevrons flowing through active next checkpoint
+        if (isNext || isMissed) {
+          ctx.strokeStyle = isMissed ? `rgba(254, 202, 202, ${0.8 * pulse})` : `rgba(255, 251, 235, ${0.82 * pulse})`;
+          ctx.lineWidth = 3;
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          const dir = isMissed ? -1 : 1;
+          const slide = ((cp.pulse * 22) % 24) * dir;
+          for (let row = -1; row <= 1; row++) {
+            const cy = hoverY + row * 38;
+            const cx = sx + slide * 0.5 - dir * 6;
+            ctx.beginPath();
+            ctx.moveTo(cx - dir * 7, cy - 9);
+            ctx.lineTo(cx + dir * 7, cy);
+            ctx.lineTo(cx - dir * 7, cy + 9);
+            ctx.stroke();
+          }
+        }
+
+        // Vertical activation flash beam
+        if (cp.activateAnim > 0) {
+          ctx.globalAlpha = cp.activateAnim * 0.8;
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(sx - 10 * cp.activateAnim, CEILING_Y, 20 * cp.activateAnim, GROUND_Y - CEILING_Y);
+          ctx.globalAlpha = 1;
+        }
+
+        // Back side energy rail line
+        ctx.strokeStyle = `rgba(${glowColor}, ${isNext ? 0.9 : isDone ? 0.72 : 0.42})`;
+        ctx.lineWidth = isNext ? 4 : 2.5;
+        ctx.beginPath();
+        ctx.moveTo(sx - 10, topY);
+        ctx.lineTo(sx - 10, botY);
+        ctx.stroke();
+      } else {
+        // Front side glowing rail border
+        ctx.strokeStyle = mainColor;
+        ctx.lineWidth = isNext ? 4.5 : 3;
+        ctx.beginPath();
+        ctx.moveTo(sx + 10, topY);
+        ctx.lineTo(sx + 10, botY);
+        ctx.stroke();
+
+        // Top & bottom floating emitter pylons
+        [topY, botY].forEach((py, i) => {
+          const isTop = i === 0;
+          ctx.save();
+          ctx.translate(sx, py);
+          if (isNext || isDone || isMissed || cp.activateAnim > 0) {
+            const haloR = 30 + cp.activateAnim * 24;
+            const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, haloR);
+            halo.addColorStop(0, `rgba(${glowColor}, ${0.58 * pulse + cp.activateAnim * 0.4})`);
+            halo.addColorStop(1, `rgba(${glowColor}, 0)`);
+            ctx.fillStyle = halo;
+            ctx.beginPath();
+            ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.fillStyle = "#0f172a";
+          ctx.beginPath();
+          ctx.roundRect(-22, isTop ? -14 : -4, 44, 18, 7);
+          ctx.fill();
+          ctx.strokeStyle = mainColor;
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          ctx.fillStyle = mainColor;
+          ctx.beginPath();
+          ctx.roundRect(-12, isTop ? -8 : 2, 24, 6, 3);
+          ctx.fill();
+          ctx.restore();
+        });
+
+        // Numbered floating badge above top pylon
+        const badgeY = Math.max(CEILING_Y + 24, topY - 30);
+        ctx.fillStyle = isDone
+          ? "rgba(6, 78, 59, 0.9)"
+          : isMissed
+          ? "rgba(127, 29, 29, 0.92)"
+          : isNext
+          ? "rgba(15, 23, 42, 0.92)"
+          : "rgba(30, 41, 59, 0.72)";
+        ctx.beginPath();
+        ctx.roundRect(sx - 31, badgeY - 12, 62, 24, 12);
+        ctx.fill();
+        ctx.strokeStyle = mainColor;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = isDone ? "#6ee7b7" : isMissed ? "#fecaca" : isNext ? "#fde047" : "#cbd5e1";
+        ctx.font = "900 11.5px Inter, Segoe UI, system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const label = isDone ? `✓ CP ${cp.number}` : isMissed ? `← CP ${cp.number}` : `CP ${cp.number}`;
+        ctx.fillText(label, sx, badgeY + 0.5);
+
+        // Pulsing diamond waypoint above the active NEXT checkpoint
+        if (isNext) {
+          const dy = Math.sin(cp.pulse * 2.4) * 5;
+          const wy = badgeY - 22 + dy;
+          ctx.fillStyle = "#fde047";
+          ctx.beginPath();
+          ctx.moveTo(sx, wy + 8);
+          ctx.lineTo(sx - 7, wy);
+          ctx.lineTo(sx + 7, wy);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      ctx.restore();
+    }
+  }
+
+  function drawCheckpointIndicator() {
+    if (state !== STATE.PLAYING || nextCheckpointIndex >= checkpoints.length) return;
+    const cp = checkpoints[nextCheckpointIndex];
+    const sx = cp.x - cameraX;
+    const hoverY = clamp(cp.baseY + Math.sin(cp.pulse) * 9, CEILING_Y + 56, GROUND_Y - 56);
+
+    if (sx > view.worldW - 24) {
+      // Next checkpoint is ahead off-screen to the right
+      const distM = Math.max(1, Math.round((cp.x - player.x) / PIXELS_PER_METER));
+      ctx.save();
+      ctx.translate(view.worldW - 56, hoverY);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+      ctx.beginPath();
+      ctx.roundRect(-42, -16, 84, 32, 16);
+      ctx.fill();
+      ctx.strokeStyle = "#fde047";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = "#fde047";
+      ctx.font = "900 11px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`CP ${cp.number} • ${distM}m`, -4, 0.5);
+
+      ctx.beginPath();
+      ctx.moveTo(31, -6);
+      ctx.lineTo(39, 0);
+      ctx.lineTo(31, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    } else if (sx < 24 && cp.missed) {
+      // Missed checkpoint is behind off-screen to the left
+      ctx.save();
+      ctx.translate(58, hoverY);
+      ctx.fillStyle = "rgba(153, 27, 27, 0.9)";
+      ctx.beginPath();
+      ctx.roundRect(-44, -16, 88, 32, 16);
+      ctx.fill();
+      ctx.strokeStyle = "#fde047";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = "#fef08a";
+      ctx.font = "900 11px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`CP ${cp.number} MISSED`, 6, 0.5);
+
+      ctx.beginPath();
+      ctx.moveTo(-31, -6);
+      ctx.lineTo(-39, 0);
+      ctx.lineTo(-31, 6);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
     }
   }
