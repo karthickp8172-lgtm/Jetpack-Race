@@ -100,6 +100,30 @@
       sky: ["#0c121e", "#192638", "#233349", "#13212f", "#090e16"],
       seedOffset: 4049,
     },
+    {
+      index: 4,
+      number: 5,
+      name: "Outer Space",
+      theme: "space",
+      distanceM: 1800,
+      timeLimit: 58,
+      checkpoints: [120, 270, 425, 590, 760, 940, 1120, 1300, 1480, 1650],
+      cpHeights: [330, 175, 495, 190, 485, 180, 490, 200, 445, 300],
+      cpHalfHeight: 38, // Extremely narrow precision cosmic checkpoints
+      stationaryOnly: false,
+      fuelBurnMult: 1.36, // Severely limited fuel economy
+      fuelRegenMult: 0.7,
+      fuelStationMeters: [620, 1240], // Only 2 deep-space refuel pods
+      speedMult: 1.24,
+      gravityMult: 1.15,
+      windEnabled: false,
+      showFlightPath: false,
+      extraClouds: false,
+      obstacleGapMin: 740,
+      obstacleGapVar: 320,
+      sky: ["#02010a", "#07041c", "#110a33", "#1e1245", "#04020d"],
+      seedOffset: 5077,
+    },
   ];
 
   let currentLevelIndex = 0;
@@ -990,6 +1014,36 @@
   let lightningFlash = 0;
   let lightningBolt = null;
 
+  // Outer Space scenery: multi-layer stars, planets, orbital space stations & shooting stars
+  const spaceRng = createRng(99991);
+  const spaceStars = Array.from({ length: 120 }, () => ({
+    x: spaceRng() * 2200,
+    y: CEILING_Y + spaceRng() * (GROUND_Y - CEILING_Y),
+    r: 0.7 + spaceRng() * 2.1,
+    speed: 0.02 + spaceRng() * 0.09,
+    twinkle: spaceRng() * Math.PI * 2,
+    tint: spaceRng() > 0.75 ? "#bae6fd" : spaceRng() > 0.5 ? "#f5d0fe" : "#ffffff",
+  }));
+  const spaceStations = [
+    { x: 520, y: 215, scale: 0.92, rot: 0 },
+    { x: 1480, y: 390, scale: 0.74, rot: 1.4 },
+    { x: 2420, y: 235, scale: 1.05, rot: 2.8 },
+  ];
+  let shootingStars = [];
+  let shootingStarTimer = 2.1;
+
+  function buildAsteroidVerts(seed, radius) {
+    const r = createRng(seed);
+    const count = 9;
+    const verts = [];
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count;
+      const rad = radius * (0.76 + r() * 0.34);
+      verts.push({ x: Math.cos(ang) * rad, y: Math.sin(ang) * rad });
+    }
+    return verts;
+  }
+
   function buildLightningBolt(startX) {
     const pts = [{ x: startX, y: CEILING_Y }];
     let cx = startX;
@@ -1269,6 +1323,78 @@
       });
     }
 
+    // Level 5: Outer Space — rotating asteroid fields, moving laser gates, erratic drones
+    if (currentLevel.theme === "space") {
+      const spaceCourse = [
+        { type: "asteroid", m: 195, baseY: 280, r: 30, ampY: 45, spinSpd: 1.4, speed: 1.2, phase: 0.2 },
+        { type: "asteroid", m: 218, baseY: 450, r: 24, ampY: 38, spinSpd: -1.9, speed: 1.6, phase: 1.8 },
+        { type: "laserGate", m: 345, gapCenter: 320, gapHalf: 68, ampY: 118, speed: 2.25, phase: 0.4, color: "#f43f5e" },
+        { type: "asteroid", m: 495, baseY: 225, r: 28, ampY: 55, spinSpd: 2.1, speed: 1.7, phase: 0.9 },
+        { type: "asteroid", m: 525, baseY: 425, r: 32, ampY: 50, spinSpd: -1.5, speed: 1.4, phase: 2.4 },
+        { type: "drone", m: 680, baseY: 315, ampY: 165, speed: 3.9, phase: 1.1 },
+        { type: "laserGate", m: 845, gapCenter: 345, gapHalf: 66, ampY: 125, speed: 2.55, phase: 1.7, color: "#22d3ee" },
+        { type: "asteroid", m: 1015, baseY: 240, r: 29, ampY: 60, spinSpd: 2.3, speed: 1.9, phase: 0.3 },
+        { type: "asteroid", m: 1045, baseY: 460, r: 26, ampY: 55, spinSpd: -2.0, speed: 2.1, phase: 2.0 },
+        { type: "laserGate", m: 1195, gapCenter: 325, gapHalf: 64, ampY: 128, speed: 2.8, phase: 2.6, color: "#a855f7" },
+        { type: "asteroid", m: 1365, baseY: 360, r: 31, ampY: 75, spinSpd: -1.8, speed: 1.85, phase: 1.2 },
+        { type: "drone", m: 1415, baseY: 270, ampY: 155, speed: 4.15, phase: 2.2 },
+        { type: "laserGate", m: 1565, gapCenter: 340, gapHalf: 62, ampY: 126, speed: 2.95, phase: 0.7, color: "#f472b6" },
+        { type: "asteroid", m: 1715, baseY: 325, r: 28, ampY: 85, spinSpd: 2.4, speed: 2.2, phase: 1.5 },
+      ];
+      return spaceCourse.map((h, i) => {
+        const x = h.m * PIXELS_PER_METER;
+        if (h.type === "asteroid") {
+          return {
+            type: "asteroid",
+            x,
+            y: h.baseY,
+            baseY: h.baseY,
+            radius: h.r,
+            ampY: h.ampY,
+            speed: h.speed,
+            phase: h.phase,
+            spin: h.phase * 2,
+            spinSpd: h.spinSpd,
+            verts: buildAsteroidVerts(8801 + i * 137, h.r),
+            hitFlash: 0,
+            hitCooldown: 0,
+          };
+        }
+        if (h.type === "laserGate") {
+          return {
+            type: "laserGate",
+            x,
+            gapCenter: h.gapCenter,
+            baseGapCenter: h.gapCenter,
+            gapHalf: h.gapHalf,
+            ampY: h.ampY,
+            speed: h.speed,
+            phase: h.phase,
+            halfWidth: 14,
+            color: h.color,
+            hitFlash: 0,
+            hitCooldown: 0,
+          };
+        }
+        return {
+          type: "drone",
+          x,
+          baseX: x,
+          y: h.baseY,
+          baseY: h.baseY,
+          ampY: h.ampY,
+          speed: h.speed,
+          phase: h.phase,
+          radius: 25,
+          rotorPhase: h.phase * 2,
+          neon: true,
+          erratic: true,
+          hitFlash: 0,
+          hitCooldown: 0,
+        };
+      });
+    }
+
     const obRng = createRng(77243 + currentLevel.seedOffset);
     const list = [];
     let x = 2100;
@@ -1400,13 +1526,15 @@
   }
 
   function generateFuelStations() {
-    // Explicit strategic stations for Level 1, Level 2 & Level 3
+    // Explicit strategic stations for Levels 1–5
     if (Array.isArray(currentLevel.fuelStationMeters)) {
       return currentLevel.fuelStationMeters.map((m, idx) => {
         const isGround =
           currentLevel.theme === "factory"
             ? idx !== 1
-            : currentLevel.theme === "neon" || currentLevel.theme === "storm"
+            : currentLevel.theme === "neon" ||
+              currentLevel.theme === "storm" ||
+              currentLevel.theme === "space"
             ? false
             : idx % 2 === 0;
         let y = isGround ? GROUND_Y : 335;
@@ -1416,6 +1544,8 @@
           y = idx === 0 ? 310 : 350;
         } else if (currentLevel.theme === "storm") {
           y = idx === 0 ? 295 : 365;
+        } else if (currentLevel.theme === "space") {
+          y = idx === 0 ? 345 : 315;
         }
         return {
           x: m * PIXELS_PER_METER,
@@ -2878,10 +3008,10 @@
       if (ob.hitCooldown > 0) continue;
       let hit = false;
 
-      if (ob.type === "drone" || ob.type === "mine" || ob.type === "fan") {
+      if (ob.type === "drone" || ob.type === "mine" || ob.type === "fan" || ob.type === "asteroid") {
         const dx = player.x - ob.x;
         const dy = player.y - ob.y;
-        const rr = ob.radius + pr;
+        const rr = ob.radius * (ob.type === "asteroid" ? 0.88 : 1) + pr;
         hit = dx * dx + dy * dy <= rr * rr;
       } else if (ob.type === "barrier" || ob.type === "piston") {
         // Circle-vs-AABB closest-point collision against barrier / moving piston
@@ -2890,6 +3020,16 @@
         const dx = player.x - cx;
         const dy = player.y - cy;
         hit = dx * dx + dy * dy <= pr * pr;
+      } else if (ob.type === "laserGate") {
+        // Paired top & bottom moving laser beams with a tight open center gap
+        const topEnd = ob.gapCenter - ob.gapHalf;
+        const botStart = ob.gapCenter + ob.gapHalf;
+        const cx = clamp(player.x, ob.x - ob.halfWidth, ob.x + ob.halfWidth);
+        const cyTop = clamp(player.y, CEILING_Y, topEnd);
+        const cyBot = clamp(player.y, botStart, GROUND_Y);
+        const hitTop = (player.x - cx) ** 2 + (player.y - cyTop) ** 2 <= pr * pr;
+        const hitBot = (player.x - cx) ** 2 + (player.y - cyBot) ** 2 <= pr * pr;
+        hit = hitTop || hitBot;
       }
 
       if (hit) {
@@ -3077,6 +3217,43 @@
         }
       } else if (ob.type === "fan") {
         ob.spin += dt * ob.speed;
+      } else if (ob.type === "asteroid") {
+        ob.phase += dt * ob.speed;
+        ob.spin += dt * ob.spinSpd;
+        ob.y = clamp(ob.baseY + Math.sin(ob.phase) * ob.ampY, CEILING_Y + ob.radius + 16, GROUND_Y - ob.radius - 16);
+      } else if (ob.type === "laserGate") {
+        ob.phase += dt * ob.speed;
+        ob.gapCenter = clamp(
+          ob.baseGapCenter + Math.sin(ob.phase) * ob.ampY,
+          CEILING_Y + ob.gapHalf + 48,
+          GROUND_Y - ob.gapHalf - 48
+        );
+      }
+    }
+
+    // Space shooting stars & rotating orbital stations
+    if (currentLevel.theme === "space") {
+      for (const st of spaceStations) {
+        st.rot += dt * 0.28;
+      }
+      shootingStarTimer -= dt;
+      if (shootingStarTimer <= 0) {
+        shootingStarTimer = 1.9 + Math.random() * 2.8;
+        shootingStars.push({
+          x: view.worldW * (0.4 + Math.random() * 0.65),
+          y: CEILING_Y + 20 + Math.random() * 140,
+          vx: -540 - Math.random() * 280,
+          vy: 140 + Math.random() * 120,
+          life: 0,
+          maxLife: 0.65,
+        });
+      }
+      for (let i = shootingStars.length - 1; i >= 0; i--) {
+        const ss = shootingStars[i];
+        ss.life += dt;
+        ss.x += ss.vx * dt;
+        ss.y += ss.vy * dt;
+        if (ss.life >= ss.maxLife) shootingStars.splice(i, 1);
       }
     }
 
@@ -3477,6 +3654,8 @@
       drawNeonCityBackground();
     } else if (currentLevel.theme === "storm") {
       drawStormBackground();
+    } else if (currentLevel.theme === "space") {
+      drawSpaceBackground();
     } else {
       drawSkyAndSun();
       drawClouds();
@@ -3520,6 +3699,161 @@
     drawConfetti();
 
     ctx.restore();
+  }
+
+  function drawSpaceBackground() {
+    // Deep cosmic nebula backdrop
+    const bg = ctx.createLinearGradient(0, CEILING_Y, 0, GROUND_Y);
+    bg.addColorStop(0, "#02010a");
+    bg.addColorStop(0.5, "#0d0629");
+    bg.addColorStop(1, "#180b3d");
+    ctx.fillStyle = bg;
+    ctx.fillRect(-40, CEILING_Y, view.worldW + 80, GROUND_Y - CEILING_Y);
+
+    // Soft swirling glowing nebula clouds
+    const nebulae = [
+      { x: view.worldW * 0.25, y: 260, r: 260, c: "rgba(168, 85, 247, 0.22)" },
+      { x: view.worldW * 0.72, y: 410, r: 280, c: "rgba(34, 211, 238, 0.16)" },
+      { x: view.worldW * 0.52, y: 205, r: 210, c: "rgba(244, 114, 182, 0.16)" },
+    ];
+    for (const n of nebulae) {
+      const grad = ctx.createRadialGradient(n.x, n.y, 12, n.x, n.y, n.r);
+      grad.addColorStop(0, n.c);
+      grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Parallax twinkling multi-tint starfield
+    const wrapW = Math.max(2200, view.worldW + 260);
+    for (const s of spaceStars) {
+      const sx = ((s.x - cameraX * s.speed) % wrapW + wrapW) % wrapW - 80;
+      const alpha = 0.32 + Math.sin(globalTime * 2.6 + s.twinkle) * 0.42;
+      ctx.globalAlpha = Math.max(0.12, alpha);
+      ctx.fillStyle = s.tint;
+      ctx.beginPath();
+      ctx.arc(sx, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Occasional shooting stars streaking across the cosmos
+    for (const ss of shootingStars) {
+      const t = ss.life / ss.maxLife;
+      ctx.save();
+      ctx.globalAlpha = 1 - t;
+      const g = ctx.createLinearGradient(ss.x, ss.y, ss.x - ss.vx * 0.16, ss.y - ss.vy * 0.16);
+      g.addColorStop(0, "#ffffff");
+      g.addColorStop(1, "rgba(56, 189, 248, 0)");
+      ctx.strokeStyle = g;
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(ss.x, ss.y);
+      ctx.lineTo(ss.x - ss.vx * 0.16, ss.y - ss.vy * 0.16);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Majestic ringed gas giant planet (far parallax)
+    const pX = ((view.worldW * 0.78 - cameraX * 0.03) % 2400 + 2400) % 2400 - 120;
+    const pY = 250;
+    ctx.save();
+    ctx.translate(pX, pY);
+    const pGlow = ctx.createRadialGradient(0, 0, 56, 0, 0, 148);
+    pGlow.addColorStop(0, "rgba(192, 132, 252, 0.34)");
+    pGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = pGlow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 148, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Back ring half
+    ctx.strokeStyle = "rgba(125, 211, 252, 0.45)";
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 128, 30, -0.22, Math.PI, Math.PI * 2);
+    ctx.stroke();
+
+    // Planet body with atmospheric bands
+    const pGrad = ctx.createLinearGradient(-56, -56, 56, 56);
+    pGrad.addColorStop(0, "#e879f9");
+    pGrad.addColorStop(0.45, "#6366f1");
+    pGrad.addColorStop(1, "#1e1b4b");
+    ctx.fillStyle = pGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 74, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Front glowing ring arc
+    ctx.strokeStyle = "rgba(224, 242, 254, 0.72)";
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 128, 30, -0.22, 0, Math.PI);
+    ctx.stroke();
+    ctx.restore();
+
+    // Distant icy cyan moon
+    const mX = ((view.worldW * 0.24 - cameraX * 0.045) % 2400 + 2400) % 2400 - 80;
+    const mY = 445;
+    ctx.save();
+    ctx.translate(mX, mY);
+    const mGrad = ctx.createRadialGradient(-10, -12, 4, 0, 0, 42);
+    mGrad.addColorStop(0, "#e0f2fe");
+    mGrad.addColorStop(0.5, "#38bdf8");
+    mGrad.addColorStop(1, "#0f172a");
+    ctx.fillStyle = mGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Drifting orbital space stations with solar arrays & rotating docking rings
+    for (const st of spaceStations) {
+      const sx = ((st.x - cameraX * 0.14) % 2800 + 2800) % 2800 - 180;
+      if (sx < -160 || sx > view.worldW + 160) continue;
+      ctx.save();
+      ctx.translate(sx, st.y);
+      ctx.scale(st.scale, st.scale);
+
+      // Solar panel wings
+      ctx.fillStyle = "#1d4ed8";
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(-74, -8, 42, 16);
+      ctx.strokeRect(-74, -8, 42, 16);
+      ctx.fillRect(32, -8, 42, 16);
+      ctx.strokeRect(32, -8, 42, 16);
+
+      // Rotating central habitat ring
+      ctx.save();
+      ctx.rotate(st.rot);
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = "#22d3ee";
+      ctx.beginPath();
+      ctx.arc(26, 0, 3.2, 0, Math.PI * 2);
+      ctx.arc(-26, 0, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Core docking pod + blinking beacon
+      ctx.fillStyle = "#e2e8f0";
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.fill();
+      const blink = Math.sin(globalTime * 5 + st.x) > 0;
+      ctx.fillStyle = blink ? "#f472b6" : "#4c1d95";
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   function drawStormBackground() {
@@ -4808,6 +5142,75 @@
         ctx.beginPath();
         ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
         ctx.fill();
+      } else if (ob.type === "asteroid") {
+        // Rotating irregular rocky asteroid with craters & subtle sunlit rim
+        ctx.translate(sx, ob.y);
+        ctx.rotate(ob.spin);
+
+        // Cosmic danger rim halo
+        ctx.fillStyle = "rgba(244, 63, 94, 0.16)";
+        ctx.beginPath();
+        ctx.arc(0, 0, ob.radius + 9, 0, Math.PI * 2);
+        ctx.fill();
+
+        const rockGrad = ctx.createRadialGradient(-ob.radius * 0.3, -ob.radius * 0.3, 4, 0, 0, ob.radius);
+        rockGrad.addColorStop(0, ob.hitFlash > 0 ? "#ffffff" : "#94a3b8");
+        rockGrad.addColorStop(0.55, "#475569");
+        rockGrad.addColorStop(1, "#1e293b");
+        ctx.fillStyle = rockGrad;
+        ctx.strokeStyle = ob.hitFlash > 0 ? "#fde047" : "#0f172a";
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ob.verts.forEach((v, idx) => {
+          if (idx === 0) ctx.moveTo(v.x, v.y);
+          else ctx.lineTo(v.x, v.y);
+        });
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Surface craters
+        ctx.fillStyle = "rgba(15, 23, 42, 0.5)";
+        ctx.beginPath();
+        ctx.arc(-ob.radius * 0.25, -ob.radius * 0.2, ob.radius * 0.22, 0, Math.PI * 2);
+        ctx.arc(ob.radius * 0.28, ob.radius * 0.18, ob.radius * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (ob.type === "laserGate") {
+        // Paired moving laser barriers with a tight glowing gap to thread through
+        const topEnd = ob.gapCenter - ob.gapHalf;
+        const botStart = ob.gapCenter + ob.gapHalf;
+        const col = ob.color || "#f43f5e";
+        const drawSeg = (y1, y2) => {
+          if (y2 <= y1) return;
+          const g = ctx.createLinearGradient(sx - 28, 0, sx + 28, 0);
+          g.addColorStop(0, "rgba(0,0,0,0)");
+          g.addColorStop(0.5, `${col}77`);
+          g.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = g;
+          ctx.fillRect(sx - 28, y1, 56, y2 - y1);
+
+          ctx.fillStyle = ob.hitFlash > 0 ? "#ffffff" : col;
+          ctx.fillRect(sx - 6, y1, 12, y2 - y1);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(sx - 2, y1, 4, y2 - y1);
+        };
+        drawSeg(CEILING_Y, topEnd);
+        drawSeg(botStart, GROUND_Y);
+
+        // Glowing emitter nodes framing the moving gap
+        [topEnd, botStart].forEach((ey, i) => {
+          ctx.fillStyle = "#0f172a";
+          ctx.beginPath();
+          ctx.roundRect(sx - 18, i === 0 ? ey - 10 : ey - 4, 36, 14, 5);
+          ctx.fill();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+          ctx.fillStyle = "#ffffff";
+          ctx.beginPath();
+          ctx.arc(sx, ey + (i === 0 ? -3 : 3), 3.4, 0, Math.PI * 2);
+          ctx.fill();
+        });
       }
 
       ctx.restore();
@@ -4834,14 +5237,22 @@
         : cp.lockAnim > 0
         ? "#f87171"
         : isNext
-        ? "#fde047"
+        ? currentLevel.theme === "space"
+          ? "#67e8f9"
+          : "#fde047"
+        : currentLevel.theme === "space"
+        ? "#7e22ce"
         : "#64748b";
       const glowColor = isDone
         ? "52, 211, 153"
         : isMissed
         ? "239, 68, 68"
         : isNext
-        ? "253, 224, 71"
+        ? currentLevel.theme === "space"
+          ? "103, 232, 249"
+          : "253, 224, 71"
+        : currentLevel.theme === "space"
+        ? "168, 85, 247"
         : "148, 163, 184";
 
       ctx.save();
