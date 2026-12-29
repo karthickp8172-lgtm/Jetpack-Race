@@ -34,6 +34,13 @@
   const CEILING_RESTITUTION = 0.28;
   const FINISH_APRON_X = FINISH_X + 560; // Post-finish braking boundary
   const VIEWPORT_MARGIN_X = 48; // Keep racer comfortably inside left/right screen edges
+  const MAX_FUEL = 100;
+  const FUEL_BURN_RATE = 23; // Units/sec while actively thrusting
+  const FUEL_BOOST_BURN_RATE = 10; // Extra units/sec while turbo-boosting
+  const FUEL_REGEN_AIR = 9.5; // Slow regen when not flying (airborne coast/fall)
+  const FUEL_REGEN_GROUND = 18; // Faster regen when running/resting on the runway
+  const LOW_FUEL_THRESHOLD = 25; // Warning threshold (%)
+  const FUEL_RESTART_THRESHOLD = 18; // Recovery threshold after hitting 0%
   const BEST_TIME_KEY = "jetpack_race_best_time_v1";
   const MUTE_KEY = "jetpack_race_muted_v1";
 
@@ -66,6 +73,12 @@
   ];
   const boostFillEl = document.getElementById("boostFill");
   const boostPillEl = boostFillEl.closest(".boost-pill");
+  const fuelPillEl = document.getElementById("fuelPill");
+  const fuelFillEl = document.getElementById("fuelFill");
+  const hudFuelPctEl = document.getElementById("hudFuelPct");
+  const fuelVignetteEl = document.getElementById("fuelVignette");
+  const fuelWarningEl = document.getElementById("fuelWarning");
+  const fuelWarningTextEl = document.getElementById("fuelWarningText");
 
   const startScreenEl = document.getElementById("startScreen");
   const startBestRowEl = document.getElementById("startBestRow");
@@ -246,6 +259,56 @@
         osc.start(now + idx * 0.038);
         osc.stop(now + idx * 0.038 + 0.24);
       });
+    }
+
+    playFuelRefill() {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      [440, 587.33, 783.99, 1046.5].forEach((freq, idx) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, now + idx * 0.045);
+        gain.gain.setValueAtTime(0.095, now + idx * 0.045);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + idx * 0.045 + 0.26);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + idx * 0.045);
+        osc.stop(now + idx * 0.045 + 0.28);
+      });
+    }
+
+    playLowFuelAlert() {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      [0, 0.14].forEach((delay) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "square";
+        osc.frequency.setValueAtTime(520, now + delay);
+        gain.gain.setValueAtTime(0.045, now + delay);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + delay + 0.085);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + delay);
+        osc.stop(now + delay + 0.095);
+      });
+    }
+
+    playFuelEmpty() {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.exponentialRampToValueAtTime(68, now + 0.32);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.34);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.36);
     }
 
     playThud(intensity = 0.6) {
@@ -548,6 +611,7 @@
   }));
 
   let boostRings = [];
+  let fuelStations = [];
 
   function generateCourseRings() {
     const courseRng = createRng(90421);
@@ -578,6 +642,32 @@
     return rings;
   }
 
+  function generateFuelStations() {
+    const stationRng = createRng(51337);
+    const stations = [];
+    let x = 3100;
+    let idx = 0;
+    while (x < FINISH_X - 2400) {
+      const isGround = idx % 2 === 0;
+      const y = isGround
+        ? GROUND_Y
+        : clamp(240 + stationRng() * 190, CEILING_Y + 125, GROUND_Y - 165);
+
+      stations.push({
+        x,
+        y,
+        type: isGround ? "ground" : "air",
+        used: false,
+        pulse: stationRng() * Math.PI * 2,
+        refillAnim: 0,
+      });
+
+      x += 3800 + stationRng() * 900;
+      idx++;
+    }
+    return stations;
+  }
+
   const MAX_PARTICLES = 260;
 
   // ---------------------------------------------------------------------------
@@ -601,6 +691,10 @@
       thrusting: false,
       boosting: false,
       boostEnergy: 52,
+      fuel: MAX_FUEL,
+      fuelEmpty: false,
+      lowFuelWarned: false,
+      fuelRefillFlash: 0,
       stridePhase: 0,
       scarfPhase: Math.random() * Math.PI * 2,
       ringSurge: 0,
@@ -711,6 +805,8 @@
   let particles = [];
   let confetti = [];
   let ripples = [];
+  let floatingTexts = [];
+  let lowFuelBeepCooldown = 0;
   let cameraX = 0;
   let raceTime = 0;
   let countdownTimer = 0;
@@ -763,9 +859,12 @@
     }
 
     boostRings = generateCourseRings();
+    fuelStations = generateFuelStations();
     particles = [];
     confetti = [];
     ripples = [];
+    floatingTexts = [];
+    lowFuelBeepCooldown = 0;
     raceTime = 0;
     screenShake = 0;
     cameraX = demoMode ? 0 : -240;
@@ -804,6 +903,8 @@
     resetWorld(true);
     refreshStartBest();
     hintToastEl.classList.add("hidden");
+    fuelWarningEl.classList.add("hidden");
+    fuelVignetteEl.classList.remove("low", "empty");
     setOverlayVisibility();
   }
 
@@ -870,7 +971,60 @@
     statRingsEl.textContent = `${player.ringsCollected} / ${boostRings.length}`;
 
     hintToastEl.classList.add("hidden");
+    fuelWarningEl.classList.add("hidden");
+    fuelVignetteEl.classList.remove("low", "empty");
     setOverlayVisibility();
+  }
+
+  function spawnFloatingText(x, y, text, color = "#6ee7b7") {
+    floatingTexts.push({
+      x,
+      y,
+      text,
+      color,
+      vy: -68,
+      life: 0,
+      maxLife: 0.95,
+    });
+  }
+
+  function spawnFuelRefillBurst(x, y) {
+    for (let i = 0; i < 22; i++) {
+      const ang = (Math.PI * 2 * i) / 22 + Math.random() * 0.18;
+      const spd = 110 + Math.random() * 195;
+      pushParticle({
+        x,
+        y,
+        vx: Math.cos(ang) * spd + player.vx * 0.25,
+        vy: Math.sin(ang) * spd - 30,
+        size: 3.8 + Math.random() * 3.2,
+        life: 0,
+        maxLife: 0.42 + Math.random() * 0.22,
+        color: i % 2 === 0 ? "#34d399" : "#fde047",
+        type: "spark",
+      });
+    }
+    ripples.push({ x, y, radius: 28, maxRadius: 128, life: 0, maxLife: 0.46, color: "#34d399" });
+  }
+
+  function spawnSputterSmoke(racer) {
+    const nozzles = getNozzleWorldPositions(racer);
+    for (const n of nozzles) {
+      for (let i = 0; i < 5; i++) {
+        pushParticle({
+          x: n.x + (Math.random() - 0.5) * 10,
+          y: n.y + (Math.random() - 0.5) * 6,
+          vx: racer.vx * 0.15 + (Math.random() - 0.5) * 110,
+          vy: 30 + Math.random() * 90,
+          size: 8 + Math.random() * 6,
+          life: 0,
+          maxLife: 0.55 + Math.random() * 0.25,
+          color: "#64748b",
+          shadeColor: "#334155",
+          type: "smoke",
+        });
+      }
+    }
   }
 
   function getPlayerRank() {
@@ -1316,15 +1470,65 @@
   }
 
   function updatePlayer(dt) {
-    const thrust = isThrusting();
+    const wantsThrust = isThrusting();
     const moveLeft = isMovingLeft();
     const moveRight = isMovingRight();
     const wantsBoost = isBoosting();
 
-    // Activate turbo only if enough boost energy
+    // Empty-fuel cutoff prevents thruster activation until recovered or refilled
+    const hasFuel = !player.fuelEmpty && player.fuel > 0;
+    const thrust = wantsThrust && hasFuel;
     const canBoost = player.boosting ? player.boostEnergy > 1 : player.boostEnergy >= 16;
-    player.boosting = wantsBoost && canBoost;
+    player.boosting = wantsBoost && canBoost && hasFuel;
     player.thrusting = thrust;
+
+    if (player.fuelRefillFlash > 0) {
+      player.fuelRefillFlash = Math.max(0, player.fuelRefillFlash - dt);
+    }
+    if (lowFuelBeepCooldown > 0) {
+      lowFuelBeepCooldown = Math.max(0, lowFuelBeepCooldown - dt);
+    }
+
+    // Fuel consumption while flying / boosting, slow regeneration when stopped
+    if (thrust || player.boosting) {
+      const burn =
+        (thrust ? FUEL_BURN_RATE : FUEL_BURN_RATE * 0.45) +
+        (player.boosting ? FUEL_BOOST_BURN_RATE : 0);
+      player.fuel = Math.max(0, player.fuel - burn * dt);
+
+      if (player.fuel <= 0 && !player.fuelEmpty) {
+        player.fuel = 0;
+        player.fuelEmpty = true;
+        player.thrusting = false;
+        player.boosting = false;
+        screenShake = Math.max(screenShake, 4.2);
+        sound.playFuelEmpty();
+        spawnSputterSmoke(player);
+        spawnFloatingText(player.x, player.y - 48, "OUT OF FUEL!", "#fca5a5");
+      } else if (
+        player.fuel <= LOW_FUEL_THRESHOLD &&
+        player.fuel > 0 &&
+        (!player.lowFuelWarned || lowFuelBeepCooldown <= 0)
+      ) {
+        if (!player.lowFuelWarned) {
+          spawnFloatingText(player.x, player.y - 48, "LOW FUEL!", "#fde68a");
+        }
+        player.lowFuelWarned = true;
+        lowFuelBeepCooldown = 3.2;
+        sound.playLowFuelAlert();
+      }
+    } else {
+      const regenRate = player.grounded ? FUEL_REGEN_GROUND : FUEL_REGEN_AIR;
+      player.fuel = Math.min(MAX_FUEL, player.fuel + regenRate * dt);
+      if (player.fuelEmpty && player.fuel >= FUEL_RESTART_THRESHOLD) {
+        player.fuelEmpty = false;
+        player.lowFuelWarned = false;
+        sound.playBeep(660, 0.1, 0.08, "sine");
+        spawnFloatingText(player.x, player.y - 48, "THRUST READY", "#6ee7b7");
+      } else if (player.fuel > LOW_FUEL_THRESHOLD + 6) {
+        player.lowFuelWarned = false;
+      }
+    }
 
     // Boost energy management
     if (player.boosting) {
@@ -1351,8 +1555,38 @@
     let remaining = dt;
     while (remaining > 0.0001) {
       const stepDt = Math.min(remaining, PHYSICS_STEP);
-      stepPlayerPhysics(stepDt, thrust, moveLeft, moveRight);
+      stepPlayerPhysics(stepDt, player.thrusting, moveLeft, moveRight);
       remaining -= stepDt;
+    }
+
+    // Check fuel refill stations
+    for (const st of fuelStations) {
+      if (st.used) continue;
+      let hit = false;
+      if (st.type === "ground") {
+        hit =
+          Math.abs(player.x - st.x) <= 68 &&
+          player.y >= GROUND_Y - 135 &&
+          player.y <= GROUND_Y + 12;
+      } else {
+        const hoverY = st.y + Math.sin(st.pulse) * 12;
+        const dx = player.x - st.x;
+        const dy = player.y - hoverY;
+        hit = dx * dx + dy * dy <= 72 * 72;
+      }
+      if (hit) {
+        st.used = true;
+        st.refillAnim = 1;
+        player.fuel = MAX_FUEL;
+        player.fuelEmpty = false;
+        player.lowFuelWarned = false;
+        player.fuelRefillFlash = 0.7;
+        screenShake = Math.max(screenShake, 2.4);
+        sound.playFuelRefill();
+        const fxY = st.type === "ground" ? GROUND_Y - 64 : st.y;
+        spawnFuelRefillBurst(st.x, fxY);
+        spawnFloatingText(st.x, fxY - 36, "FUEL FULL!", "#6ee7b7");
+      }
     }
 
     player.maxSpeed = Math.max(player.maxSpeed, player.vx);
@@ -1472,6 +1706,24 @@
     for (const ring of boostRings) {
       ring.pulse += dt * 3.8;
       if (ring.flash > 0) ring.flash = Math.max(0, ring.flash - dt * 2.5);
+    }
+
+    // Fuel station pulses
+    for (const st of fuelStations) {
+      st.pulse += dt * 3.1;
+      if (st.refillAnim > 0) st.refillAnim = Math.max(0, st.refillAnim - dt * 2.2);
+    }
+
+    // Floating world feedback text
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const ft = floatingTexts[i];
+      ft.life += dt;
+      if (ft.life >= ft.maxLife) {
+        floatingTexts.splice(i, 1);
+        continue;
+      }
+      ft.y += ft.vy * dt;
+      ft.vy *= Math.pow(0.28, dt);
     }
 
     // Speed lines
@@ -1720,7 +1972,34 @@
     const boostPct = clamp(player.boostEnergy, 0, 100);
     boostFillEl.style.width = `${boostPct}%`;
     boostPillEl.classList.toggle("ready", boostPct >= 16);
-    touchBoostBtn.classList.toggle("depleted", boostPct < 16);
+    touchBoostBtn.classList.toggle("depleted", boostPct < 16 || player.fuelEmpty);
+
+    // Fuel meter & low/empty warning state
+    const fuelPct = clamp(player.fuel, 0, MAX_FUEL);
+    fuelFillEl.style.width = `${fuelPct}%`;
+    hudFuelPctEl.textContent = `${Math.round(fuelPct)}%`;
+
+    const isEmpty = player.fuelEmpty;
+    const isLow = !isEmpty && fuelPct <= LOW_FUEL_THRESHOLD;
+    const isMedium = !isEmpty && !isLow && fuelPct <= 50;
+
+    fuelPillEl.classList.toggle("empty", isEmpty);
+    fuelPillEl.classList.toggle("low", isLow);
+    fuelPillEl.classList.toggle("medium", isMedium);
+    fuelPillEl.classList.toggle("refilled", player.fuelRefillFlash > 0);
+
+    const activeWarn = state === STATE.PLAYING && (isEmpty || isLow);
+    fuelWarningEl.classList.toggle("hidden", !activeWarn);
+    fuelWarningEl.classList.toggle("empty", isEmpty);
+    if (isEmpty) {
+      const recoverPct = Math.round(clamp((fuelPct / FUEL_RESTART_THRESHOLD) * 100, 0, 100));
+      fuelWarningTextEl.textContent = `OUT OF FUEL • RECHARGING ${recoverPct}%`;
+    } else if (isLow) {
+      fuelWarningTextEl.textContent = "LOW FUEL — FIND A REFILL STATION";
+    }
+
+    fuelVignetteEl.classList.toggle("empty", state === STATE.PLAYING && isEmpty);
+    fuelVignetteEl.classList.toggle("low", state === STATE.PLAYING && isLow);
   }
 
   // ---------------------------------------------------------------------------
@@ -1756,6 +2035,7 @@
     drawGantry(FINISH_X, "FINISH");
     drawBoostRings(false); // Back half of ring ellipses
     drawGroundBoundary();
+    drawFuelStations();
     drawRacerShadows();
     drawParticles();
 
@@ -1770,6 +2050,7 @@
 
     drawRipples();
     drawSpeedLines();
+    drawFloatingTexts();
     drawConfetti();
 
     ctx.restore();
@@ -2126,6 +2407,163 @@
     // Ground checkered floor mat
     ctx.fillStyle = isFinish ? "#fbbf24" : "#22d3ee";
     ctx.fillRect(sx - 28, GROUND_Y, 56, 6);
+  }
+
+  function drawFuelDropIcon(x, y, size, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, -size);
+    ctx.bezierCurveTo(size * 0.9, -size * 0.1, size * 0.85, size * 0.95, 0, size * 0.95);
+    ctx.bezierCurveTo(-size * 0.85, size * 0.95, -size * 0.9, -size * 0.1, 0, -size);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.5)";
+    ctx.beginPath();
+    ctx.ellipse(-size * 0.25, size * 0.25, size * 0.18, size * 0.3, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawFuelStations() {
+    for (const st of fuelStations) {
+      const sx = st.x - cameraX;
+      if (sx < -150 || sx > view.worldW + 150) continue;
+
+      const glow = 0.55 + Math.sin(st.pulse) * 0.28;
+      const activeAlpha = st.used ? 0.32 : 1;
+
+      ctx.save();
+      ctx.globalAlpha = activeAlpha;
+
+      if (st.type === "ground") {
+        // Vertical translucent emerald refill beam
+        if (!st.used) {
+          const beam = ctx.createLinearGradient(0, GROUND_Y - 145, 0, GROUND_Y);
+          beam.addColorStop(0, "rgba(16, 185, 129, 0)");
+          beam.addColorStop(1, `rgba(52, 211, 153, ${0.28 * glow})`);
+          ctx.fillStyle = beam;
+          ctx.fillRect(sx - 56, GROUND_Y - 145, 112, 145);
+        }
+
+        // Pit-stop glowing runway pad
+        ctx.fillStyle = "#064e3b";
+        ctx.fillRect(sx - 58, GROUND_Y - 6, 116, 10);
+        ctx.fillStyle = st.used ? "#475569" : "#34d399";
+        ctx.fillRect(sx - 50, GROUND_Y - 4, 100, 4);
+
+        // Twin support pillars
+        ctx.fillStyle = "#1e293b";
+        ctx.fillRect(sx - 54, GROUND_Y - 108, 10, 104);
+        ctx.fillRect(sx + 44, GROUND_Y - 108, 10, 104);
+        ctx.fillStyle = st.used ? "#64748b" : "#10b981";
+        ctx.fillRect(sx - 51, GROUND_Y - 102, 4, 94);
+        ctx.fillRect(sx + 47, GROUND_Y - 102, 4, 94);
+
+        // Overhead canopy sign
+        ctx.fillStyle = "#064e3b";
+        ctx.beginPath();
+        ctx.roundRect(sx - 58, GROUND_Y - 134, 116, 30, 8);
+        ctx.fill();
+        ctx.strokeStyle = st.used ? "#64748b" : "#34d399";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        drawFuelDropIcon(sx - 34, GROUND_Y - 119, 8.5, st.used ? "#94a3b8" : "#6ee7b7");
+        ctx.fillStyle = st.used ? "#cbd5e1" : "#ecfdf5";
+        ctx.font = "900 13px Inter, Segoe UI, system-ui, sans-serif";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(st.used ? "EMPTY" : "FUEL", sx - 18, GROUND_Y - 118.5);
+        drawFuelDropIcon(sx + 38, GROUND_Y - 119, 8.5, st.used ? "#94a3b8" : "#fde047");
+
+        // Floating animated chevron indicators when ready
+        if (!st.used) {
+          const bounce = Math.sin(st.pulse * 1.4) * 5;
+          ctx.strokeStyle = `rgba(110, 231, 183, ${0.55 + glow * 0.4})`;
+          ctx.lineWidth = 3;
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          for (let i = 0; i < 2; i++) {
+            const cy = GROUND_Y - 40 - i * 18 + bounce;
+            ctx.beginPath();
+            ctx.moveTo(sx - 12, cy - 6);
+            ctx.lineTo(sx, cy + 4);
+            ctx.lineTo(sx + 12, cy - 6);
+            ctx.stroke();
+          }
+        }
+      } else {
+        // Mid-air hovering refuel pod
+        const hoverY = st.y + Math.sin(st.pulse) * 12;
+
+        // Soft glowing aura
+        if (!st.used) {
+          const aura = ctx.createRadialGradient(sx, hoverY, 10, sx, hoverY, 64);
+          aura.addColorStop(0, `rgba(52, 211, 153, ${0.42 * glow})`);
+          aura.addColorStop(1, "rgba(16, 185, 129, 0)");
+          ctx.fillStyle = aura;
+          ctx.beginPath();
+          ctx.arc(sx, hoverY, 64, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Orbiting halo ring
+        ctx.strokeStyle = st.used ? "#64748b" : "#fde047";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(sx, hoverY, 44, 15, Math.sin(st.pulse * 0.5) * 0.25, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Cylindrical emerald fuel canister body
+        ctx.fillStyle = st.used ? "#475569" : "#059669";
+        ctx.beginPath();
+        ctx.roundRect(sx - 21, hoverY - 29, 42, 58, 12);
+        ctx.fill();
+        ctx.strokeStyle = "#064e3b";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // Metallic end caps
+        ctx.fillStyle = "#e2e8f0";
+        ctx.beginPath();
+        ctx.roundRect(sx - 18, hoverY - 33, 36, 9, 4);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.roundRect(sx - 18, hoverY + 24, 36, 9, 4);
+        ctx.fill();
+
+        // Glass window & glowing drop emblem
+        ctx.fillStyle = "#022c22";
+        ctx.beginPath();
+        ctx.roundRect(sx - 13, hoverY - 17, 26, 34, 6);
+        ctx.fill();
+        drawFuelDropIcon(sx, hoverY, 10, st.used ? "#94a3b8" : "#6ee7b7");
+      }
+
+      ctx.restore();
+    }
+  }
+
+  function drawFloatingTexts() {
+    if (floatingTexts.length === 0) return;
+    ctx.save();
+    ctx.font = "900 17px Inter, Segoe UI, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const ft of floatingTexts) {
+      const t = ft.life / ft.maxLife;
+      const alpha = t < 0.2 ? t / 0.2 : 1 - (t - 0.2) / 0.8;
+      const sx = ft.x - cameraX;
+      ctx.globalAlpha = clamp(alpha, 0, 1);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.85)";
+      ctx.strokeText(ft.text, sx, ft.y);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, sx, ft.y);
+    }
+    ctx.restore();
   }
 
   function drawBoostRings(frontHalf) {
@@ -2675,17 +3113,30 @@
     ctx.fill();
     ctx.stroke();
 
-    // Energy gauge strip on side of jetpack
-    const ledPct = r.isPlayer ? r.boostEnergy / 100 : 0.72;
+    // Fuel level LED gauge strip on side of jetpack
+    const ledPct = r.isPlayer ? r.fuel / MAX_FUEL : 0.72;
     ctx.fillStyle = "#0f172a";
     ctx.beginPath();
     ctx.roundRect(-6, -9, 6, 17, 3);
     ctx.fill();
-    ctx.fillStyle = isTurbo ? "#7dd3fc" : ledPct >= 0.16 ? "#22d3ee" : "#94a3b8";
-    const h = Math.max(2, 13 * ledPct);
-    ctx.beginPath();
-    ctx.roundRect(-4.5, 6 - h, 3, h, 1.5);
-    ctx.fill();
+    const blinkRed = r.isPlayer && (r.fuelEmpty || r.fuel <= LOW_FUEL_THRESHOLD) && Math.sin(globalTime * 20) > 0;
+    ctx.fillStyle = r.fuelEmpty
+      ? blinkRed
+        ? "#ef4444"
+        : "#450a0a"
+      : ledPct <= 0.25
+      ? blinkRed
+        ? "#fca5a5"
+        : "#ef4444"
+      : ledPct <= 0.5
+      ? "#fbbf24"
+      : "#34d399";
+    const h = r.fuelEmpty ? 0 : Math.max(2, 13 * ledPct);
+    if (h > 0) {
+      ctx.beginPath();
+      ctx.roundRect(-4.5, 6 - h, 3, h, 1.5);
+      ctx.fill();
+    }
 
     // Subtle rim light reflected from flames onto bottom of pack
     if (r.flamePower > 0.25) {

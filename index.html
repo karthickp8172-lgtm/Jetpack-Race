@@ -46,6 +46,16 @@
           <span class="value mono" id="hudSpeed">0</span>
           <span class="unit">km/h</span>
         </div>
+        <div class="hud-pill fuel-pill" id="fuelPill" title="Jetpack fuel level">
+          <svg class="fuel-icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+            <path d="M12 2.4C12 2.4 5 10.2 5 15a7 7 0 0 0 14 0c0-4.8-7-12.6-7-12.6z"></path>
+          </svg>
+          <span class="label">FUEL</span>
+          <div class="fuel-bar">
+            <div class="fuel-fill" id="fuelFill"></div>
+          </div>
+          <span class="value mono fuel-pct" id="hudFuelPct">100%</span>
+        </div>
         <div class="hud-pill boost-pill" title="Jetpack boost energy">
           <span class="label">BOOST</span>
           <div class="boost-bar">
@@ -72,6 +82,17 @@
         </button>
       </div>
     </header>
+
+    <!-- Subtle low/empty fuel screen-edge glow -->
+    <div class="fuel-vignette" id="fuelVignette" aria-hidden="true"></div>
+
+    <!-- Low Fuel / Empty Fuel Warning Banner -->
+    <div class="fuel-warning hidden" id="fuelWarning" role="alert" aria-live="polite">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+        <path d="M12 2.4C12 2.4 5 10.2 5 15a7 7 0 0 0 14 0c0-4.8-7-12.6-7-12.6z"></path>
+      </svg>
+      <span id="fuelWarningText">LOW FUEL</span>
+    </div>
 
     <!-- Subtle bottom-right mobile boost button (shown on touch devices during play) -->
     <button type="button" class="touch-boost-btn hidden" id="touchBoostBtn" aria-label="Activate turbo boost">
