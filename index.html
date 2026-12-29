@@ -141,28 +141,55 @@
           Fly through every checkpoint in order, manage your fuel, dodge hazards, and beat the clock to the finish gantry.
         </p>
 
+        <div class="campaign-progress" aria-label="Campaign progress">
+          <div class="campaign-meta">
+            <span id="campaignProgressText">0 / 5 Levels Cleared</span>
+            <span class="campaign-unlocked" id="campaignUnlockedText">1 / 5 Unlocked</span>
+          </div>
+          <div class="campaign-bar">
+            <div class="campaign-fill" id="campaignFill"></div>
+          </div>
+        </div>
+
         <div class="level-select" role="group" aria-label="Select level">
           <button type="button" class="level-chip active" data-level="0" id="levelBtn0">
-            <span class="lvl-num">LEVEL 1 • LEARN</span>
+            <span class="lvl-status-icon" id="levelIcon0" aria-hidden="true"></span>
+            <span class="lvl-num">LVL 1 • LEARN</span>
             <span class="lvl-name">Skyway Canyon</span>
+            <div class="lvl-progress"><div class="lvl-progress-fill" id="levelFill0"></div></div>
+            <span class="lvl-meta" id="levelMeta0">READY</span>
           </button>
           <button type="button" class="level-chip" data-level="1" id="levelBtn1">
-            <span class="lvl-num">LEVEL 2 • FACTORY</span>
+            <span class="lvl-status-icon" id="levelIcon1" aria-hidden="true"></span>
+            <span class="lvl-num">LVL 2 • FACTORY</span>
             <span class="lvl-name">Industrial Factory</span>
+            <div class="lvl-progress"><div class="lvl-progress-fill" id="levelFill1"></div></div>
+            <span class="lvl-meta" id="levelMeta1">LOCKED</span>
           </button>
           <button type="button" class="level-chip" data-level="2" id="levelBtn2">
-            <span class="lvl-num">LEVEL 3 • NEON</span>
+            <span class="lvl-status-icon" id="levelIcon2" aria-hidden="true"></span>
+            <span class="lvl-num">LVL 3 • NEON</span>
             <span class="lvl-name">Neon City</span>
+            <div class="lvl-progress"><div class="lvl-progress-fill" id="levelFill2"></div></div>
+            <span class="lvl-meta" id="levelMeta2">LOCKED</span>
           </button>
           <button type="button" class="level-chip" data-level="3" id="levelBtn3">
-            <span class="lvl-num">LEVEL 4 • STORM</span>
+            <span class="lvl-status-icon" id="levelIcon3" aria-hidden="true"></span>
+            <span class="lvl-num">LVL 4 • STORM</span>
             <span class="lvl-name">Storm Surge</span>
+            <div class="lvl-progress"><div class="lvl-progress-fill" id="levelFill3"></div></div>
+            <span class="lvl-meta" id="levelMeta3">LOCKED</span>
           </button>
           <button type="button" class="level-chip level-chip-final" data-level="4" id="levelBtn4">
+            <span class="lvl-status-icon" id="levelIcon4" aria-hidden="true"></span>
             <span class="lvl-num">FINAL • SPACE</span>
             <span class="lvl-name">Outer Space</span>
+            <div class="lvl-progress"><div class="lvl-progress-fill" id="levelFill4"></div></div>
+            <span class="lvl-meta" id="levelMeta4">LOCKED</span>
           </button>
         </div>
+
+        <p class="lock-notice hidden" id="lockNotice" role="status" aria-live="polite"></p>
 
         <div class="controls-grid" aria-label="Game controls">
           <div class="control-item">
@@ -202,6 +229,7 @@
           Best Score: <strong class="mono" id="startBestScore">0</strong>
           <span class="best-sep">•</span>
           Best Time: <strong class="mono" id="startBestTime">--:--.-</strong>
+          <button type="button" class="reset-progress-btn hidden" id="resetProgressBtn">Reset Progress</button>
         </div>
       </div>
     </section>
@@ -238,6 +266,7 @@
         <div class="finish-place" id="finishPlace">1ST PLACE</div>
         <h2 class="overlay-title" id="finishTitle">LEVEL COMPLETED!</h2>
         <p class="level-subtitle" id="finishLevelText">Level 1 — Skyway Canyon</p>
+        <div class="unlock-badge hidden" id="unlockBadge">LEVEL 2 UNLOCKED!</div>
         <div class="new-record hidden" id="newRecordBadge">NEW HIGH SCORE</div>
 
         <div class="stats-grid">

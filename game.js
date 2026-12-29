@@ -173,6 +173,7 @@
   const HITSTOP_DURATION = 0.055; // Brief punchy impact freeze frame
   const BEST_TIME_KEY = "jetpack_race_best_time_v1";
   const BEST_SCORE_KEY = "jetpack_race_best_score_v1";
+  const PROGRESS_KEY = "jetpack_race_progress_v1";
   const MUTE_KEY = "jetpack_race_muted_v1";
 
   const STATE = {
@@ -236,6 +237,7 @@
   const finishPlaceEl = document.getElementById("finishPlace");
   const finishTitleEl = document.getElementById("finishTitle");
   const finishLevelTextEl = document.getElementById("finishLevelText");
+  const unlockBadgeEl = document.getElementById("unlockBadge");
   const newRecordBadgeEl = document.getElementById("newRecordBadge");
   const statTimeEl = document.getElementById("statTime");
   const statBestEl = document.getElementById("statBest");
@@ -267,11 +269,143 @@
   const gameOverRestartBtn = document.getElementById("gameOverRestartBtn");
   const gameOverMenuBtn = document.getElementById("gameOverMenuBtn");
   const levelBtnEls = LEVELS.map((lvl) => document.getElementById(`levelBtn${lvl.index}`));
+  const levelIconEls = LEVELS.map((lvl) => document.getElementById(`levelIcon${lvl.index}`));
+  const levelFillEls = LEVELS.map((lvl) => document.getElementById(`levelFill${lvl.index}`));
+  const levelMetaEls = LEVELS.map((lvl) => document.getElementById(`levelMeta${lvl.index}`));
+  const campaignProgressTextEl = document.getElementById("campaignProgressText");
+  const campaignUnlockedTextEl = document.getElementById("campaignUnlockedText");
+  const campaignFillEl = document.getElementById("campaignFill");
+  const lockNoticeEl = document.getElementById("lockNotice");
+  const resetProgressBtn = document.getElementById("resetProgressBtn");
   const muteBtn = document.getElementById("muteBtn");
   const pauseBtn = document.getElementById("pauseBtn");
 
+  const LOCK_SVG =
+    '<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M17 10h-1V7a4 4 0 0 0-8 0v3H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2zm-7-3a2 2 0 1 1 4 0v3h-4V7z"/></svg>';
+  const CHECK_SVG =
+    '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+  const PLAY_SVG =
+    '<svg viewBox="0 0 24 24" width="10" height="10" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+
+  function createDefaultProgress() {
+    return {
+      unlockedCount: 1, // Only Level 1 unlocked initially
+      levels: LEVELS.map(() => ({
+        completed: false,
+        bestPct: 0,
+        bestScore: 0,
+        bestTime: null,
+      })),
+    };
+  }
+
+  function loadProgress() {
+    try {
+      const raw = window.localStorage.getItem(PROGRESS_KEY);
+      if (!raw) return createDefaultProgress();
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.levels)) return createDefaultProgress();
+      const unlocked = clamp(parseInt(parsed.unlockedCount, 10) || 1, 1, LEVELS.length);
+      return {
+        unlockedCount: unlocked,
+        levels: LEVELS.map((_, idx) => {
+          const item = parsed.levels[idx] || {};
+          return {
+            completed: Boolean(item.completed),
+            bestPct: clamp(Number(item.bestPct) || 0, 0, 100),
+            bestScore: Math.max(0, Math.round(Number(item.bestScore) || 0)),
+            bestTime: Number.isFinite(Number(item.bestTime)) && Number(item.bestTime) > 0
+              ? Number(item.bestTime)
+              : null,
+          };
+        }),
+      };
+    } catch {
+      return createDefaultProgress();
+    }
+  }
+
+  let progress = loadProgress();
+  let lockNoticeTimer = null;
+
+  function saveProgress() {
+    try {
+      window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function isLevelUnlocked(index) {
+    return index >= 0 && index < progress.unlockedCount;
+  }
+
+  function renderLevelCards() {
+    let clearedCount = 0;
+    LEVELS.forEach((lvl, idx) => {
+      const btn = levelBtnEls[idx];
+      const iconEl = levelIconEls[idx];
+      const fillEl = levelFillEls[idx];
+      const metaEl = levelMetaEls[idx];
+      const data = progress.levels[idx];
+      const unlocked = isLevelUnlocked(idx);
+      const completed = data.completed;
+      if (completed) clearedCount++;
+
+      if (!btn) return;
+      btn.classList.toggle("locked", !unlocked);
+      btn.classList.toggle("completed", completed);
+      btn.classList.toggle("active", idx === currentLevelIndex && unlocked);
+      btn.setAttribute("aria-disabled", String(!unlocked));
+      btn.title = unlocked
+        ? `${lvl.name} — ${completed ? "Cleared" : `${Math.round(data.bestPct)}% progress`}`
+        : `Complete Level ${lvl.number - 1} to unlock`;
+
+      if (iconEl) {
+        iconEl.innerHTML = !unlocked ? LOCK_SVG : completed ? CHECK_SVG : PLAY_SVG;
+      }
+      if (fillEl) {
+        const pct = !unlocked ? 0 : completed ? 100 : clamp(data.bestPct, 0, 99);
+        fillEl.style.width = `${pct}%`;
+      }
+      if (metaEl) {
+        if (!unlocked) metaEl.textContent = "LOCKED";
+        else if (completed) metaEl.textContent = "CLEARED";
+        else if (data.bestPct > 0) metaEl.textContent = `${Math.round(data.bestPct)}%`;
+        else metaEl.textContent = "READY";
+      }
+    });
+
+    campaignProgressTextEl.textContent = `${clearedCount} / ${LEVELS.length} Levels Cleared`;
+    campaignUnlockedTextEl.textContent = `${progress.unlockedCount} / ${LEVELS.length} Unlocked`;
+    campaignFillEl.style.width = `${(clearedCount / LEVELS.length) * 100}%`;
+
+    const hasAnyProgress =
+      progress.unlockedCount > 1 ||
+      progress.levels.some((l) => l.completed || l.bestPct > 0);
+    resetProgressBtn.classList.toggle("hidden", !hasAnyProgress);
+  }
+
+  function showLockNotice(index) {
+    const btn = levelBtnEls[index];
+    if (btn) {
+      btn.classList.remove("shake");
+      void btn.offsetWidth;
+      btn.classList.add("shake");
+    }
+    sound.playCheckpointLocked();
+    lockNoticeEl.textContent = `Complete Level ${index} to unlock Level ${index + 1}!`;
+    lockNoticeEl.classList.remove("hidden");
+    if (lockNoticeTimer !== null) window.clearTimeout(lockNoticeTimer);
+    lockNoticeTimer = window.setTimeout(() => {
+      lockNoticeEl.classList.add("hidden");
+      lockNoticeTimer = null;
+    }, 2400);
+  }
+
   function applyLevelConfig(index) {
-    currentLevelIndex = clamp(index, 0, LEVELS.length - 1);
+    const safeIndex = clamp(index, 0, progress.unlockedCount - 1);
+    currentLevelIndex = safeIndex;
     currentLevel = LEVELS[currentLevelIndex];
     RACE_DISTANCE_M = currentLevel.distanceM;
     FINISH_X = RACE_DISTANCE_M * PIXELS_PER_METER;
@@ -280,9 +414,7 @@
     hudTotalDistanceEl.textContent = `/ ${RACE_DISTANCE_M} m`;
     pauseLevelBadgeEl.textContent = `LEVEL ${currentLevel.number} • ${currentLevel.name.toUpperCase()}`;
     startBtn.querySelector("span").textContent = `START LEVEL ${currentLevel.number}`;
-    levelBtnEls.forEach((btn, idx) => {
-      if (btn) btn.classList.toggle("active", idx === currentLevelIndex);
-    });
+    renderLevelCards();
   }
 
   applyLevelConfig(0);
@@ -858,9 +990,22 @@
     if (!btn) return;
     btn.addEventListener("click", () => {
       sound.unlock();
+      if (!isLevelUnlocked(idx)) {
+        showLockNotice(idx);
+        return;
+      }
+      lockNoticeEl.classList.add("hidden");
       applyLevelConfig(idx);
       resetWorld(true);
     });
+  });
+
+  resetProgressBtn.addEventListener("click", () => {
+    progress = createDefaultProgress();
+    saveProgress();
+    applyLevelConfig(0);
+    renderLevelCards();
+    resetWorld(true);
   });
 
   startBtn.addEventListener("click", () => {
@@ -872,7 +1017,12 @@
   pauseMenuBtn.addEventListener("click", () => goToStartScreen());
   nextLevelBtn.addEventListener("click", () => {
     sound.unlock();
-    startRace((currentLevelIndex + 1) % LEVELS.length);
+    const nextIdx = currentLevelIndex < LEVELS.length - 1 ? currentLevelIndex + 1 : 0;
+    if (!isLevelUnlocked(nextIdx)) {
+      startRace(currentLevelIndex);
+      return;
+    }
+    startRace(nextIdx);
   });
   restartBtn.addEventListener("click", () => startRace(currentLevelIndex));
   menuBtn.addEventListener("click", () => goToStartScreen());
@@ -1782,7 +1932,11 @@
   }
 
   function refreshStartBest() {
-    if (bestTime !== null || bestScore > 0) {
+    renderLevelCards();
+    const hasAnyProgress =
+      progress.unlockedCount > 1 ||
+      progress.levels.some((l) => l.completed || l.bestPct > 0);
+    if (bestTime !== null || bestScore > 0 || hasAnyProgress) {
       startBestRowEl.classList.remove("hidden");
       startBestScoreEl.textContent = bestScore.toLocaleString();
       startBestTimeEl.textContent = bestTime !== null ? formatTime(bestTime) : "--:--.-";
@@ -1905,8 +2059,14 @@
   }
 
   function startRace(levelIndex = currentLevelIndex) {
+    if (!isLevelUnlocked(levelIndex)) {
+      showLockNotice(levelIndex);
+      return;
+    }
     clearCountdownTimeout();
     sound.unlock();
+    lockNoticeEl.classList.add("hidden");
+    unlockBadgeEl.classList.add("hidden");
     applyLevelConfig(levelIndex);
     resetWorld(false);
     state = STATE.COUNTDOWN;
@@ -1970,6 +2130,9 @@
 
     const distM = clamp(Math.round(player.x / PIXELS_PER_METER), 0, RACE_DISTANCE_M);
     const levelDesc = `Level ${currentLevel.number} — ${currentLevel.name}`;
+    const runPct = clamp(Math.round((distM / RACE_DISTANCE_M) * 100), 0, 100);
+    const lvlProgress = progress.levels[currentLevelIndex];
+    let unlockedNextLevelNum = null;
 
     if (!isDangerEnd) {
       const timeBonus = Math.round(Math.max(0, timeLeft) * 25);
@@ -1987,6 +2150,20 @@
         bestTime = raceTime;
         writeStorage(BEST_TIME_KEY, raceTime.toFixed(3));
       }
+
+      // Persist level completion & unlock the next level sequentially
+      lvlProgress.completed = true;
+      lvlProgress.bestPct = 100;
+      lvlProgress.bestScore = Math.max(lvlProgress.bestScore, score);
+      lvlProgress.bestTime =
+        lvlProgress.bestTime === null ? raceTime : Math.min(lvlProgress.bestTime, raceTime);
+      if (currentLevelIndex + 1 < LEVELS.length && progress.unlockedCount < currentLevelIndex + 2) {
+        progress.unlockedCount = currentLevelIndex + 2;
+        unlockedNextLevelNum = currentLevelIndex + 2;
+      }
+      saveProgress();
+      renderLevelCards();
+
       sound.playFinishFanfare(rank === 1);
       spawnConfetti(player.x + 120, player.y - 40, 85);
 
@@ -1996,6 +2173,11 @@
       finishTitleEl.textContent = hasNextLevel ? "LEVEL COMPLETED!" : "ALL LEVELS CLEARED!";
       finishLevelTextEl.textContent = levelDesc;
       nextLevelBtn.querySelector("span").textContent = hasNextLevel ? "NEXT LEVEL" : "PLAY LEVEL 1";
+
+      unlockBadgeEl.classList.toggle("hidden", unlockedNextLevelNum === null);
+      if (unlockedNextLevelNum !== null) {
+        unlockBadgeEl.textContent = `LEVEL ${unlockedNextLevelNum} UNLOCKED!`;
+      }
 
       newRecordBadgeEl.textContent = postBonusNewBest || isNewBestScore
         ? "NEW HIGH SCORE"
@@ -2013,6 +2195,14 @@
       statRingsEl.textContent = `${player.ringsCollected} / ${boostRings.length}`;
       statCheckpointsEl.textContent = `${nextCheckpointIndex} / ${checkpoints.length}`;
     } else {
+      // Save partial distance progress on incomplete attempts
+      if (!lvlProgress.completed) {
+        lvlProgress.bestPct = Math.max(lvlProgress.bestPct, Math.min(99, runPct));
+      }
+      lvlProgress.bestScore = Math.max(lvlProgress.bestScore, score);
+      saveProgress();
+      renderLevelCards();
+
       if (outcome === "gameover") {
         sound.playGameOver();
         gameOverReasonEl.textContent = "SHIELD DEPLETED";
