@@ -206,6 +206,7 @@
 
   const STATE = {
     START: "start",
+    LEVEL_SELECT: "level_select",
     COUNTDOWN: "countdown",
     PLAYING: "playing",
     PAUSED: "paused",
@@ -256,6 +257,7 @@
   const damageVignetteEl = document.getElementById("damageVignette");
 
   const startScreenEl = document.getElementById("startScreen");
+  const levelSelectScreenEl = document.getElementById("levelSelectScreen");
   const startBestRowEl = document.getElementById("startBestRow");
   const startBestScoreEl = document.getElementById("startBestScore");
   const startBestTimeEl = document.getElementById("startBestTime");
@@ -299,6 +301,9 @@
   const touchBoostBtn = document.getElementById("touchBoostBtn");
 
   const startBtn = document.getElementById("startBtn");
+  const openLevelsBtn = document.getElementById("openLevelsBtn");
+  const backToMenuBtn = document.getElementById("backToMenuBtn");
+  const finishLevelsBtn = document.getElementById("finishLevelsBtn");
   const resumeBtn = document.getElementById("resumeBtn");
   const pauseRestartBtn = document.getElementById("pauseRestartBtn");
   const pauseMenuBtn = document.getElementById("pauseMenuBtn");
@@ -1177,6 +1182,8 @@
         pauseRace();
       } else if (state === STATE.PAUSED) {
         resumeRace();
+      } else if (state === STATE.LEVEL_SELECT) {
+        goToStartScreen();
       }
     } else if (code === "KeyR") {
       if (
@@ -1297,10 +1304,28 @@
         return;
       }
       lockNoticeEl.classList.add("hidden");
-      applyLevelConfig(idx);
-      resetWorld(true);
+      startRace(idx);
     });
   });
+
+  if (openLevelsBtn) {
+    openLevelsBtn.addEventListener("click", () => {
+      sound.unlock();
+      openLevelSelectScreen();
+    });
+  }
+  if (backToMenuBtn) {
+    backToMenuBtn.addEventListener("click", () => {
+      sound.unlock();
+      goToStartScreen();
+    });
+  }
+  if (finishLevelsBtn) {
+    finishLevelsBtn.addEventListener("click", () => {
+      sound.unlock();
+      openLevelSelectScreen();
+    });
+  }
 
   resetProgressBtn.addEventListener("click", () => {
     progress = createDefaultProgress();
@@ -2351,6 +2376,7 @@
 
   function setOverlayVisibility() {
     startScreenEl.classList.toggle("hidden", state !== STATE.START);
+    levelSelectScreenEl.classList.toggle("hidden", state !== STATE.LEVEL_SELECT);
     pauseScreenEl.classList.toggle("hidden", state !== STATE.PAUSED);
     finishScreenEl.classList.toggle("hidden", state !== STATE.LEVEL_COMPLETE);
     gameOverScreenEl.classList.toggle("hidden", state !== STATE.GAME_OVER);
@@ -2372,6 +2398,16 @@
       window.clearTimeout(countdownHideTimeout);
       countdownHideTimeout = null;
     }
+  }
+
+  function openLevelSelectScreen() {
+    clearCountdownTimeout();
+    sound.stopMusic();
+    sound.setJetIntensity(0, false);
+    state = STATE.LEVEL_SELECT;
+    renderLevelCards();
+    lockNoticeEl.classList.add("hidden");
+    setOverlayVisibility();
   }
 
   function goToStartScreen() {
@@ -4069,7 +4105,7 @@
   function update(dt) {
     globalTime += dt;
 
-    if (state === STATE.START) {
+    if (state === STATE.START || state === STATE.LEVEL_SELECT) {
       updateDemoFlight(dt);
       return;
     }

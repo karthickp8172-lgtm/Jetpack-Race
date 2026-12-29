@@ -1189,6 +1189,128 @@ body {
   letter-spacing: 0.05em;
 }
 
+/* ---------- Dedicated Level Selection Screen & Victory Rays ---------- */
+.levels-panel {
+  width: min(100%, 780px);
+  max-height: 94dvh;
+  overflow-y: auto;
+  padding: 24px 24px 20px;
+}
+
+.levels-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.levels-title {
+  margin-bottom: 0;
+  font-size: clamp(1.35rem, 3.8vw, 2rem);
+}
+
+.btn-compact {
+  min-width: auto;
+  padding: 8px 16px;
+  font-size: 0.76rem;
+}
+
+.lvl-env {
+  width: 100%;
+  height: 46px;
+  border-radius: 9px;
+  margin-bottom: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  position: relative;
+  overflow: hidden;
+}
+
+.env-sky {
+  background:
+    radial-gradient(circle at 75% 32%, #fffbe6 0 7px, rgba(255, 238, 170, 0.45) 14px, transparent 22px),
+    radial-gradient(ellipse at 28% 58%, rgba(255, 255, 255, 0.85) 0 18px, transparent 20px),
+    linear-gradient(180deg, #0b67c2 0%, #3ca2f2 60%, #9bd7ff 100%);
+}
+
+.env-factory {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 22px, rgba(245, 158, 11, 0.28) 22px 26px),
+    linear-gradient(180deg, #0f172a 0%, #243447 68%, #475569 100%);
+}
+
+.env-neon {
+  background:
+    linear-gradient(90deg, transparent 14%, #f472b6 14% 16%, transparent 16% 64%, #22d3ee 64% 66%, transparent 66%),
+    radial-gradient(circle at 76% 28%, rgba(244, 114, 182, 0.65) 0 9px, transparent 18px),
+    linear-gradient(180deg, #070316 0%, #240c47 68%, #5c1769 100%);
+}
+
+.env-storm {
+  background:
+    linear-gradient(120deg, transparent 36%, rgba(186, 230, 253, 0.65) 38% 40%, transparent 42%),
+    radial-gradient(ellipse at 32% 18%, #0f172a 0 28px, transparent 32px),
+    linear-gradient(180deg, #0c121e 0%, #1d3147 65%, #334e68 100%);
+}
+
+.env-space {
+  background:
+    radial-gradient(circle at 72% 45%, #e879f9 0 7px, #6366f1 10px, transparent 12px),
+    radial-gradient(circle at 24% 30%, #ffffff 0 1.4px, transparent 2px),
+    radial-gradient(circle at 46% 66%, #67e8f9 0 1.5px, transparent 2.2px),
+    radial-gradient(circle at 86% 22%, #fde047 0 1.2px, transparent 2px),
+    linear-gradient(180deg, #02010a 0%, #120836 62%, #24104e 100%);
+}
+
+.lvl-specs {
+  font-size: 0.6rem;
+  font-weight: 700;
+  color: rgba(226, 232, 240, 0.68);
+  letter-spacing: 0.04em;
+}
+
+.levels-tip {
+  margin-top: 8px;
+  font-size: 0.74rem;
+  color: rgba(226, 232, 240, 0.68);
+}
+
+.victory-overlay {
+  overflow: hidden;
+}
+
+.victory-rays {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 140vmax;
+  height: 140vmax;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(253, 224, 71, 0.14) 0deg 12deg,
+    rgba(253, 224, 71, 0) 12deg 28deg
+  );
+  animation: victoryRaysSpin 28s linear infinite;
+}
+
+@keyframes victoryRaysSpin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+.victory-panel {
+  position: relative;
+  z-index: 2;
+  border-color: rgba(253, 224, 71, 0.45);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.52), 0 0 42px rgba(253, 224, 71, 0.16);
+}
+
+.menu-panel {
+  width: min(100%, 560px);
+}
+
 .level-chip.medal-gold .lvl-status-icon { color: #fde047; }
 .level-chip.medal-silver .lvl-status-icon { color: #e2e8f0; }
 .level-chip.medal-bronze .lvl-status-icon { color: #fdba74; }
