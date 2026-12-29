@@ -14,12 +14,20 @@
       number: 1,
       name: "Skyway Canyon",
       distanceM: 1000,
-      timeLimit: 42,
-      checkpoints: [120, 260, 405, 555, 705, 855],
-      cpHeights: [360, 240, 425, 275, 435, 315],
-      obstacleGapMin: 1420,
-      obstacleGapVar: 620,
-      sky: ["#124b85", "#4daae0", "#b7e4f9", "#fbd49b", "#26364d"],
+      timeLimit: 48,
+      checkpoints: [130, 275, 425, 575, 725, 870],
+      cpHeights: [360, 305, 375, 295, 365, 330],
+      cpHalfHeight: 112,
+      stationaryOnly: true,
+      maxObstacles: 3,
+      fuelBurnMult: 0.72,
+      fuelRegenMult: 1.25,
+      fuelStationMeters: [340, 650],
+      showFlightPath: true,
+      extraClouds: true,
+      obstacleGapMin: 2100,
+      obstacleGapVar: 300,
+      sky: ["#0b67c2", "#3ca2f2", "#8fd3ff", "#e6f5ff", "#263d5c"],
       seedOffset: 0,
     },
     {
@@ -30,6 +38,12 @@
       timeLimit: 46,
       checkpoints: [125, 270, 425, 580, 740, 900, 1070],
       cpHeights: [345, 220, 445, 255, 420, 240, 355],
+      cpHalfHeight: 84,
+      stationaryOnly: false,
+      fuelBurnMult: 1,
+      fuelRegenMult: 1,
+      showFlightPath: false,
+      extraClouds: false,
       obstacleGapMin: 1180,
       obstacleGapVar: 540,
       sky: ["#0f3460", "#2f7fb8", "#90d5f5", "#f8b195", "#243046"],
@@ -43,6 +57,12 @@
       timeLimit: 50,
       checkpoints: [120, 265, 420, 585, 755, 930, 1110, 1300],
       cpHeights: [330, 210, 455, 235, 450, 225, 395, 290],
+      cpHalfHeight: 78,
+      stationaryOnly: false,
+      fuelBurnMult: 1.08,
+      fuelRegenMult: 0.94,
+      showFlightPath: false,
+      extraClouds: false,
       obstacleGapMin: 980,
       obstacleGapVar: 470,
       sky: ["#3b1d5e", "#b84f6f", "#f29c6b", "#fde2a3", "#231e38"],
@@ -797,10 +817,10 @@
   // ---------------------------------------------------------------------------
   const rng = createRng(20261229);
 
-  const clouds = Array.from({ length: 14 }, (_, i) => ({
-    x: i * 190 + rng() * 90,
-    y: 95 + rng() * 235,
-    scale: 0.65 + rng() * 0.9,
+  const clouds = Array.from({ length: 18 }, (_, i) => ({
+    x: i * 165 + rng() * 85,
+    y: 92 + rng() * 265,
+    scale: 0.7 + rng() * 0.95,
     speed: 14 + rng() * 22,
     puffs: 3 + Math.floor(rng() * 3),
   }));
@@ -845,6 +865,29 @@
   }
 
   function generateObstacles() {
+    // Level 1: a few well-spaced STATIONARY hazard barriers ideal for learning
+    if (currentLevel.stationaryOnly) {
+      const staticSpots = [
+        { meters: 205, fromTop: false, barLen: 150 },
+        { meters: 495, fromTop: true, barLen: 145 },
+        { meters: 795, fromTop: false, barLen: 155 },
+      ];
+      return staticSpots.map((s) => {
+        const y1 = s.fromTop ? CEILING_Y + 10 : GROUND_Y - 10 - s.barLen;
+        const y2 = s.fromTop ? CEILING_Y + 10 + s.barLen : GROUND_Y - 10;
+        return {
+          type: "barrier",
+          x: s.meters * PIXELS_PER_METER,
+          y1,
+          y2,
+          halfWidth: 16,
+          pulse: s.meters * 0.05,
+          hitFlash: 0,
+          hitCooldown: 0,
+        };
+      });
+    }
+
     const obRng = createRng(77243 + currentLevel.seedOffset);
     const list = [];
     let x = 2100;
@@ -917,12 +960,13 @@
   function generateCheckpoints() {
     const patternMeters = currentLevel.checkpoints;
     const patternHeights = currentLevel.cpHeights;
+    const halfH = currentLevel.cpHalfHeight || 82;
     return patternMeters.map((m, idx) => ({
       index: idx,
       number: idx + 1,
       x: m * PIXELS_PER_METER,
-      baseY: clamp(patternHeights[idx], CEILING_Y + 125, GROUND_Y - 125),
-      halfHeight: 82,
+      baseY: clamp(patternHeights[idx], CEILING_Y + halfH + 22, GROUND_Y - halfH - 22),
+      halfHeight: halfH,
       activated: false,
       missed: false,
       pulse: idx * 0.85,
@@ -975,7 +1019,22 @@
   }
 
   function generateFuelStations() {
-    const stationRng = createRng(51337);
+    // Explicit easy-to-spot learning stations on Level 1
+    if (Array.isArray(currentLevel.fuelStationMeters)) {
+      return currentLevel.fuelStationMeters.map((m, idx) => {
+        const isGround = idx % 2 === 0;
+        return {
+          x: m * PIXELS_PER_METER,
+          y: isGround ? GROUND_Y : 335,
+          type: isGround ? "ground" : "air",
+          used: false,
+          pulse: idx * 1.4,
+          refillAnim: 0,
+        };
+      });
+    }
+
+    const stationRng = createRng(51337 + currentLevel.seedOffset);
     const stations = [];
     let x = 3100;
     let idx = 0;
@@ -2030,9 +2089,11 @@
 
     // Fuel consumption while flying / boosting, slow regeneration when stopped
     if (thrust || player.boosting) {
+      const burnMult = currentLevel.fuelBurnMult || 1;
       const burn =
-        (thrust ? FUEL_BURN_RATE : FUEL_BURN_RATE * 0.45) +
-        (player.boosting ? FUEL_BOOST_BURN_RATE : 0);
+        ((thrust ? FUEL_BURN_RATE : FUEL_BURN_RATE * 0.45) +
+          (player.boosting ? FUEL_BOOST_BURN_RATE : 0)) *
+        burnMult;
       player.fuel = Math.max(0, player.fuel - burn * dt);
 
       if (player.fuel <= 0 && !player.fuelEmpty) {
@@ -2058,7 +2119,8 @@
         sound.playLowFuelAlert();
       }
     } else {
-      const regenRate = player.grounded ? FUEL_REGEN_GROUND : FUEL_REGEN_AIR;
+      const regenMult = currentLevel.fuelRegenMult || 1;
+      const regenRate = (player.grounded ? FUEL_REGEN_GROUND : FUEL_REGEN_AIR) * regenMult;
       player.fuel = Math.min(MAX_FUEL, player.fuel + regenRate * dt);
       if (player.fuelEmpty && player.fuel >= FUEL_RESTART_THRESHOLD) {
         player.fuelEmpty = false;
@@ -2208,7 +2270,8 @@
     for (const cp of checkpoints) {
       if (cp.activated) continue;
       const hoverY = cp.baseY + Math.sin(cp.pulse) * 9;
-      const inGateX = Math.abs(player.x - cp.x) <= 46;
+      const gateHalfX = currentLevel.stationaryOnly ? 56 : 46;
+      const inGateX = Math.abs(player.x - cp.x) <= gateHalfX;
       const inGateY = Math.abs(player.y - hoverY) <= cp.halfHeight + player.radius * 0.5;
 
       if (cp.index === nextCheckpointIndex) {
@@ -2621,7 +2684,11 @@
         state = STATE.PLAYING;
         showCountdownStep("GO!", true);
         sound.playBeep(880, 0.28, 0.13);
-        hintTimer = 4.2;
+        hintTimer = currentLevelIndex === 0 ? 5.2 : 3.8;
+        hintToastEl.textContent =
+          currentLevelIndex === 0
+            ? "Hold Space / Click to fly • Follow the sky path & watch your fuel"
+            : `Level ${currentLevel.number}: ${currentLevel.name} — Dodge hazards!`;
         hintToastEl.classList.remove("hidden");
         hintToastEl.style.opacity = "1";
         setOverlayVisibility();
@@ -2869,6 +2936,7 @@
     drawBoostRings(false); // Back half of ring ellipses
     drawGroundBoundary();
     drawFuelStations();
+    drawFlightPathGuide();
     drawCheckpoints(false);
     drawObstacles();
     drawRacerShadows();
@@ -2932,7 +3000,9 @@
 
   function drawClouds() {
     const wrapW = Math.max(2400, view.worldW + 600);
-    for (const c of clouds) {
+    const activeCount = currentLevel.extraClouds ? clouds.length : 12;
+    for (let idx = 0; idx < activeCount; idx++) {
+      const c = clouds[idx];
       let sx = ((c.x - cameraX * 0.08) % wrapW + wrapW) % wrapW - 220;
       ctx.save();
       ctx.translate(sx, c.y);
@@ -3381,6 +3451,40 @@
 
       ctx.restore();
     }
+  }
+
+  function drawFlightPathGuide() {
+    if (!currentLevel.showFlightPath || checkpoints.length === 0) return;
+
+    const nodes = [
+      { x: 0, y: 390 },
+      ...checkpoints.map((cp) => ({
+        x: cp.x,
+        y: cp.baseY + Math.sin(cp.pulse) * 9,
+      })),
+      { x: FINISH_X, y: 340 },
+    ];
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.48)";
+    ctx.lineWidth = 4;
+    ctx.lineCap = "round";
+    ctx.setLineDash([12, 18]);
+    ctx.lineDashOffset = -globalTime * 46;
+    ctx.beginPath();
+    ctx.moveTo(nodes[0].x - cameraX, nodes[0].y);
+    for (let i = 1; i < nodes.length; i++) {
+      const prev = nodes[i - 1];
+      const curr = nodes[i];
+      const midX = (prev.x + curr.x) * 0.5 - cameraX;
+      const midY = (prev.y + curr.y) * 0.5;
+      ctx.quadraticCurveTo(prev.x - cameraX, prev.y, midX, midY);
+    }
+    const last = nodes[nodes.length - 1];
+    ctx.lineTo(last.x - cameraX, last.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
   }
 
   function drawObstacles() {
