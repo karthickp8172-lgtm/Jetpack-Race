@@ -11,14 +11,29 @@
   const RACE_DISTANCE_M = 1200;
   const FINISH_X = RACE_DISTANCE_M * PIXELS_PER_METER;
   const MAX_DT = 0.05;
-  const GRAVITY = 1320;
-  const JET_THRUST = 2380;
-  const MAX_UP_SPEED = -560;
-  const MAX_DOWN_SPEED = 660;
+  const PHYSICS_STEP = 1 / 120; // Fixed-size sub-stepping prevents tunneling
+  const GRAVITY = 1380;
+  const JET_THRUST = 2480;
+  const TAKEOFF_BOOST_VY = -125; // Crisp responsive liftoff kick off the runway
+  const AIR_DRAG_Y_LINEAR = 0.85; // Vertical linear air resistance
+  const AIR_DRAG_Y_QUAD = 0.00205; // Vertical quadratic drag -> realistic terminal velocity (~645 px/s)
+  const AIR_DRAG_X_LINEAR = 0.55; // Horizontal aerodynamic drag
+  const AIR_DRAG_X_QUAD = 0.00125; // Stronger drag at higher horizontal speeds
+  const GROUND_FRICTION = 2.4; // Extra rolling friction on the runway
+  const MAX_UP_SPEED = -600;
+  const MAX_DOWN_SPEED = 720; // Safety ceiling; quadratic drag naturally caps fall near ~645 px/s
   const BASE_CRUISE_VX = 735;
-  const MIN_VX = 490;
-  const MAX_MANUAL_VX = 890;
+  const HORIZ_ACCEL_FORWARD = 1220; // Responsive acceleration when holding Right / D
+  const HORIZ_BRAKE_DECEL = 1150; // Responsive braking / air-brake when holding Left / A
+  const HORIZ_CRUISE_GAIN = 2.35; // Self-stabilizing cruise throttle force
+  const MIN_VX = 420;
+  const MAX_MANUAL_VX = 920;
   const TURBO_BONUS_VX = 340;
+  const MAX_ABS_VX = 1480;
+  const GROUND_RESTITUTION = 0.2;
+  const CEILING_RESTITUTION = 0.28;
+  const FINISH_APRON_X = FINISH_X + 560; // Post-finish braking boundary
+  const VIEWPORT_MARGIN_X = 48; // Keep racer comfortably inside left/right screen edges
   const BEST_TIME_KEY = "jetpack_race_best_time_v1";
   const MUTE_KEY = "jetpack_race_muted_v1";
 
@@ -319,37 +334,46 @@
   // Input Handling
   // ---------------------------------------------------------------------------
   const input = {
-    thrustKey: false,
+    thrustKeys: new Set(),
+    leftKeys: new Set(),
+    rightKeys: new Set(),
+    boostKeys: new Set(),
     thrustPointer: false,
-    left: false,
-    right: false,
-    boostKey: false,
     boostTouch: false,
     activePointers: new Set(),
   };
 
   function isThrusting() {
-    return input.thrustKey || input.thrustPointer;
+    return input.thrustKeys.size > 0 || input.thrustPointer;
+  }
+
+  function isMovingLeft() {
+    return input.leftKeys.size > 0;
+  }
+
+  function isMovingRight() {
+    return input.rightKeys.size > 0;
   }
 
   function isBoosting() {
-    return input.boostKey || input.boostTouch;
+    return input.boostKeys.size > 0 || input.boostTouch;
   }
 
   function clearInputs() {
-    input.thrustKey = false;
+    input.thrustKeys.clear();
+    input.leftKeys.clear();
+    input.rightKeys.clear();
+    input.boostKeys.clear();
     input.thrustPointer = false;
-    input.left = false;
-    input.right = false;
-    input.boostKey = false;
     input.boostTouch = false;
     input.activePointers.clear();
   }
 
   window.addEventListener("keydown", (e) => {
     const code = e.code;
+    const isSpace = code === "Space" || e.key === " ";
     if (
-      code === "Space" ||
+      isSpace ||
       code === "ArrowUp" ||
       code === "ArrowDown" ||
       code === "ArrowLeft" ||
@@ -360,24 +384,20 @@
 
     if (e.repeat) return;
 
-    if (code === "Space" || code === "ArrowUp" || code === "KeyW") {
+    if (isSpace || code === "ArrowUp" || code === "KeyW") {
       sound.unlock();
-      if (state === STATE.START) {
+      if (state === STATE.START || state === STATE.FINISHED) {
         startRace();
         return;
       }
-      if (state === STATE.FINISHED) {
-        startRace();
-        return;
-      }
-      input.thrustKey = true;
+      input.thrustKeys.add(isSpace ? "Space" : code);
     } else if (code === "ArrowLeft" || code === "KeyA") {
-      input.left = true;
+      input.leftKeys.add(code);
     } else if (code === "ArrowRight" || code === "KeyD") {
-      input.right = true;
+      input.rightKeys.add(code);
     } else if (code === "ShiftLeft" || code === "ShiftRight" || code === "KeyE") {
       sound.unlock();
-      input.boostKey = true;
+      input.boostKeys.add(code);
     } else if (code === "KeyP" || code === "Escape") {
       if (state === STATE.PLAYING) {
         pauseRace();
@@ -403,14 +423,15 @@
 
   window.addEventListener("keyup", (e) => {
     const code = e.code;
-    if (code === "Space" || code === "ArrowUp" || code === "KeyW") {
-      input.thrustKey = false;
+    const isSpace = code === "Space" || e.key === " ";
+    if (isSpace || code === "ArrowUp" || code === "KeyW") {
+      input.thrustKeys.delete(isSpace ? "Space" : code);
     } else if (code === "ArrowLeft" || code === "KeyA") {
-      input.left = false;
+      input.leftKeys.delete(code);
     } else if (code === "ArrowRight" || code === "KeyD") {
-      input.right = false;
+      input.rightKeys.delete(code);
     } else if (code === "ShiftLeft" || code === "ShiftRight" || code === "KeyE") {
-      input.boostKey = false;
+      input.boostKeys.delete(code);
     }
   });
 
@@ -421,8 +442,9 @@
     }
   });
 
-  // Pointer thrust on canvas
+  // Primary mouse button or touch thrust on canvas (never sticks on release outside window)
   canvas.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     sound.unlock();
     if (state !== STATE.PLAYING && state !== STATE.COUNTDOWN) return;
     canvas.setPointerCapture?.(e.pointerId);
@@ -431,13 +453,31 @@
   });
 
   const endCanvasPointer = (e) => {
-    input.activePointers.delete(e.pointerId);
+    if (e && e.pointerId !== undefined) {
+      input.activePointers.delete(e.pointerId);
+    } else {
+      input.activePointers.clear();
+    }
     if (input.activePointers.size === 0) {
       input.thrustPointer = false;
     }
   };
   canvas.addEventListener("pointerup", endCanvasPointer);
   canvas.addEventListener("pointercancel", endCanvasPointer);
+  window.addEventListener("pointerup", endCanvasPointer);
+  window.addEventListener("pointercancel", endCanvasPointer);
+  window.addEventListener("mouseup", (e) => {
+    if (e.button === 0 && input.activePointers.size === 0) {
+      input.thrustPointer = false;
+    }
+  });
+  window.addEventListener("pointermove", (e) => {
+    // Guard against missed pointerup events when dragging mouse buttons off-window
+    if (e.pointerType === "mouse" && input.thrustPointer && e.buttons === 0) {
+      input.activePointers.clear();
+      input.thrustPointer = false;
+    }
+  });
 
   // Touch boost button
   touchBoostBtn.addEventListener("pointerdown", (e) => {
@@ -1066,7 +1106,7 @@
       const isAccelerating =
         racer.boosting ||
         racer.ringSurge > 0.08 ||
-        (racer.isPlayer && input.right && racer.vx > 520) ||
+        (racer.isPlayer && isMovingRight() && racer.vx > 520) ||
         racer.ax > 260;
 
       if (isAccelerating && (racer.thrusting || racer.boosting || racer.ringSurge > 0 || !racer.grounded)) {
@@ -1147,43 +1187,71 @@
     racer.scaleVel = 0;
   }
 
-  function applyVerticalBoundaries(racer, dt, emitFx = true) {
+  function applyBoundaries(racer, dt, emitFx = true, enforceViewport = false) {
     const wasGrounded = racer.grounded;
-    // Ground boundary
+
+    // 1. Ground boundary (solid runway with restitution & impact friction)
     const floorY = GROUND_Y - racer.radius;
     if (racer.y >= floorY) {
-      if (!wasGrounded && racer.vy > 180 && emitFx) {
-        triggerSquash(racer, 1.16);
+      const impactVy = racer.vy;
+      if (!wasGrounded && impactVy > 165 && emitFx) {
+        triggerSquash(racer, clamp(1 + impactVy / 3600, 1.06, 1.18));
         if (racer.isPlayer) {
-          sound.playThud(racer.vy / 600);
-          screenShake = Math.max(screenShake, Math.min(5, racer.vy / 160));
+          sound.playThud(impactVy / 600);
+          screenShake = Math.max(screenShake, Math.min(5.5, impactVy / 145));
         }
-        spawnGroundDust(racer.x, GROUND_Y, 8, false);
+        spawnGroundDust(racer.x, GROUND_Y, Math.min(12, Math.round(impactVy / 65) + 4), false);
       }
       racer.y = floorY;
-      if (racer.vy > 180) {
-        racer.vy = -racer.vy * 0.16;
+      if (impactVy > 175) {
+        racer.vy = -impactVy * GROUND_RESTITUTION;
+        racer.vx *= 0.96; // Brief tire/boot scrub on hard touchdown
+        racer.grounded = false;
       } else {
         racer.vy = 0;
         racer.grounded = true;
       }
     } else {
-      if (wasGrounded && racer.vy < -140) {
+      if (wasGrounded && racer.vy < -115) {
         triggerSquash(racer, 0.88);
       }
       racer.grounded = false;
     }
 
-    // Ceiling boundary (high-altitude energy gantry)
+    // 2. Ceiling boundary (upper flight deck energy rail)
     const roofY = CEILING_Y + racer.radius + 4;
     if (racer.y <= roofY) {
-      if (racer.vy < -100 && emitFx) {
+      if (racer.vy < -95 && emitFx) {
         triggerSquash(racer, 1.13);
         spawnCeilingRipple(racer.x);
         if (racer.isPlayer) sound.playThud(0.35);
       }
       racer.y = roofY;
-      racer.vy = Math.max(60, Math.abs(racer.vy) * 0.24);
+      racer.vy = Math.max(45, Math.abs(racer.vy) * CEILING_RESTITUTION);
+    }
+
+    // 3. Horizontal course boundaries (start line & post-finish braking apron)
+    const minCourseX = racer.isPlayer ? 0 : -80;
+    const maxCourseX = FINISH_APRON_X;
+    if (racer.x < minCourseX) {
+      racer.x = minCourseX;
+      racer.vx = Math.max(0, racer.vx);
+    } else if (racer.x > maxCourseX) {
+      racer.x = maxCourseX;
+      racer.vx = Math.min(0, racer.vx);
+    }
+
+    // 4. Visible viewport left/right clamping (keeps player safely inside screen)
+    if (enforceViewport && view.worldW > VIEWPORT_MARGIN_X * 2 + 40) {
+      const minViewX = cameraX + VIEWPORT_MARGIN_X;
+      const maxViewX = cameraX + view.worldW - VIEWPORT_MARGIN_X;
+      if (racer.x < minViewX) {
+        racer.x = minViewX;
+        racer.vx = Math.max(racer.vx, BASE_CRUISE_VX * 0.45);
+      } else if (racer.x > maxViewX) {
+        racer.x = maxViewX;
+        racer.vx = Math.min(racer.vx, BASE_CRUISE_VX + TURBO_BONUS_VX);
+      }
     }
 
     // Stride animation when running along the ground
@@ -1192,8 +1260,65 @@
     }
   }
 
+  function stepVerticalPhysics(racer, ayDrive, dt) {
+    // Realistic quadratic + linear vertical air resistance opposing motion
+    const airDragY = -racer.vy * (AIR_DRAG_Y_LINEAR + AIR_DRAG_Y_QUAD * Math.abs(racer.vy));
+    const totalAy = GRAVITY + ayDrive + airDragY;
+    racer.vy = clamp(racer.vy + totalAy * dt, MAX_UP_SPEED, MAX_DOWN_SPEED);
+    racer.y += racer.vy * dt;
+  }
+
+  function stepPlayerPhysics(stepDt, thrust, moveLeft, moveRight) {
+    // --- Horizontal forces: cruise throttle + manual acceleration + air resistance ---
+    let targetVx = BASE_CRUISE_VX;
+    if (moveRight) targetVx = MAX_MANUAL_VX;
+    else if (moveLeft) targetVx = MIN_VX;
+
+    if (!player.grounded && !moveLeft) targetVx += 38;
+    if (player.boosting) targetVx += TURBO_BONUS_VX;
+    if (player.ringSurge > 0) targetVx += 250;
+
+    // Steady cruise equilibrium force offsets aerodynamic drag cleanly
+    const dragX =
+      player.vx * (AIR_DRAG_X_LINEAR + AIR_DRAG_X_QUAD * Math.abs(player.vx)) *
+      (player.boosting ? 0.86 : 1);
+    const groundDrag = player.grounded ? player.vx * GROUND_FRICTION * 0.14 : 0;
+    const eqDrag =
+      targetVx * (AIR_DRAG_X_LINEAR + AIR_DRAG_X_QUAD * Math.abs(targetVx)) *
+      (player.boosting ? 0.86 : 1);
+
+    let driveAx = (targetVx - player.vx) * HORIZ_CRUISE_GAIN + eqDrag;
+    if (moveRight) driveAx += HORIZ_ACCEL_FORWARD * 0.52;
+    if (moveLeft) driveAx -= HORIZ_BRAKE_DECEL * 0.48;
+    if (player.boosting) driveAx += 420;
+    if (player.ringSurge > 0) driveAx += 310;
+
+    const netAx = driveAx - dragX - groundDrag;
+    player.vx = clamp(player.vx + netAx * stepDt, MIN_VX * 0.72, MAX_ABS_VX);
+    player.x += player.vx * stepDt;
+
+    // --- Vertical forces: gravity + jetpack thrust + air resistance ---
+    let ayDrive = 0;
+    if (thrust) {
+      if (player.grounded && player.vy >= 0) {
+        // Crisp immediate takeoff impulse off the runway
+        player.vy = TAKEOFF_BOOST_VY;
+        player.grounded = false;
+      }
+      ayDrive -= JET_THRUST;
+    } else if (player.boosting) {
+      // Turbo maintains gentle lift against gravity even if not holding Space
+      ayDrive -= GRAVITY * 0.84;
+    }
+
+    stepVerticalPhysics(player, ayDrive, stepDt);
+    applyBoundaries(player, stepDt, true, true);
+  }
+
   function updatePlayer(dt) {
     const thrust = isThrusting();
+    const moveLeft = isMovingLeft();
+    const moveRight = isMovingRight();
     const wantsBoost = isBoosting();
 
     // Activate turbo only if enough boost energy
@@ -1201,17 +1326,8 @@
     player.boosting = wantsBoost && canBoost;
     player.thrusting = thrust;
 
-    // Horizontal racing speed control
-    let targetVx = BASE_CRUISE_VX;
-    if (input.right) targetVx = MAX_MANUAL_VX;
-    else if (input.left) targetVx = MIN_VX;
-
-    // Slight forward efficiency bonus while airborne
-    if (!player.grounded && !input.left) targetVx += 38;
-
     // Boost energy management
     if (player.boosting) {
-      targetVx += TURBO_BONUS_VX;
       player.boostEnergy = Math.max(0, player.boostEnergy - 32 * dt);
       screenShake = Math.max(screenShake, 1.8);
     } else {
@@ -1226,31 +1342,20 @@
       }
     }
 
-    // Velocity surge from collecting boost rings
+    // Velocity surge timer from collecting boost rings
     if (player.ringSurge > 0) {
       player.ringSurge = Math.max(0, player.ringSurge - dt);
-      targetVx += 250;
     }
 
-    const accelRate = player.boosting ? 7.2 : 4.2;
-    player.vx = lerp(player.vx, targetVx, 1 - Math.exp(-accelRate * dt));
+    // Fixed sub-stepping for smooth, tunnel-free physics at any refresh rate
+    let remaining = dt;
+    while (remaining > 0.0001) {
+      const stepDt = Math.min(remaining, PHYSICS_STEP);
+      stepPlayerPhysics(stepDt, thrust, moveLeft, moveRight);
+      remaining -= stepDt;
+    }
+
     player.maxSpeed = Math.max(player.maxSpeed, player.vx);
-
-    // Vertical physics
-    let ay = GRAVITY;
-    if (thrust) {
-      ay -= JET_THRUST;
-    }
-    if (player.boosting && !thrust) {
-      // Hold gentle lift while turbo-boosting
-      ay -= GRAVITY * 0.88;
-    }
-
-    player.vy = clamp(player.vy + ay * dt, MAX_UP_SPEED, MAX_DOWN_SPEED);
-    player.x += player.vx * dt;
-    player.y += player.vy * dt;
-
-    applyVerticalBoundaries(player, dt, true);
     updateRacerAnimation(player, dt);
 
     // Exhaust particles & audio
@@ -1319,15 +1424,14 @@
       if (r.ringSurge > 0) r.ringSurge = Math.max(0, r.ringSurge - dt);
 
       r.vx = lerp(r.vx, speedTarget, 1 - Math.exp(-3.1 * dt));
-      r.vy = clamp(
-        r.vy + (GRAVITY - (wantThrust ? JET_THRUST * 0.85 : 0)) * dt,
-        MAX_UP_SPEED * 0.88,
-        MAX_DOWN_SPEED * 0.85
-      );
-      r.x += r.vx * dt;
-      r.y += r.vy * dt;
-
-      applyVerticalBoundaries(r, dt, true);
+      let rem = dt;
+      while (rem > 0.0001) {
+        const sDt = Math.min(rem, PHYSICS_STEP);
+        r.x += r.vx * sDt;
+        stepVerticalPhysics(r, wantThrust ? -JET_THRUST * 0.86 : 0, sDt);
+        applyBoundaries(r, sDt, true, false);
+        rem -= sDt;
+      }
       updateRacerAnimation(r, dt);
 
       if (r.flamePower > 0.12) {
@@ -1561,24 +1665,26 @@
     }
 
     if (state === STATE.FINISHED) {
-      // Graceful post-finish coast
+      // Graceful post-finish coast with air drag & ground braking friction
       player.thrusting = false;
       player.boosting = false;
-      player.vx = lerp(player.vx, 0, 1 - Math.exp(-2.1 * dt));
+      const coastDragP = player.grounded ? 3.2 : 1.15;
+      player.vx *= Math.exp(-coastDragP * dt);
+      if (player.vx < 8) player.vx = 0;
       player.x += player.vx * dt;
-      player.vy = clamp(player.vy + GRAVITY * 0.7 * dt, -300, 480);
-      player.y += player.vy * dt;
-      applyVerticalBoundaries(player, dt, false);
+      stepVerticalPhysics(player, 0, dt);
+      applyBoundaries(player, dt, false, false);
       updateRacerAnimation(player, dt, player.grounded && player.vx < 85 ? "idle" : null);
 
       for (const r of rivals) {
         r.thrusting = false;
         r.boosting = false;
-        r.vx = lerp(r.vx, 0, 1 - Math.exp(-2.1 * dt));
+        const coastDragR = r.grounded ? 3.2 : 1.15;
+        r.vx *= Math.exp(-coastDragR * dt);
+        if (r.vx < 8) r.vx = 0;
         r.x += r.vx * dt;
-        r.vy = clamp(r.vy + GRAVITY * 0.7 * dt, -300, 480);
-        r.y += r.vy * dt;
-        applyVerticalBoundaries(r, dt, false);
+        stepVerticalPhysics(r, 0, dt);
+        applyBoundaries(r, dt, false, false);
         updateRacerAnimation(r, dt, r.grounded && r.vx < 85 ? "idle" : null);
       }
 
