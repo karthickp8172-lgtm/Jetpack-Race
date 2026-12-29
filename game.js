@@ -8,8 +8,52 @@
   const CEILING_Y = 82;
   const GROUND_Y = 612;
   const PIXELS_PER_METER = 26;
-  const RACE_DISTANCE_M = 1200;
-  const FINISH_X = RACE_DISTANCE_M * PIXELS_PER_METER;
+  const LEVELS = [
+    {
+      index: 0,
+      number: 1,
+      name: "Skyway Canyon",
+      distanceM: 1000,
+      timeLimit: 42,
+      checkpoints: [120, 260, 405, 555, 705, 855],
+      cpHeights: [360, 240, 425, 275, 435, 315],
+      obstacleGapMin: 1420,
+      obstacleGapVar: 620,
+      sky: ["#124b85", "#4daae0", "#b7e4f9", "#fbd49b", "#26364d"],
+      seedOffset: 0,
+    },
+    {
+      index: 1,
+      number: 2,
+      name: "Turbine Gorge",
+      distanceM: 1250,
+      timeLimit: 46,
+      checkpoints: [125, 270, 425, 580, 740, 900, 1070],
+      cpHeights: [345, 220, 445, 255, 420, 240, 355],
+      obstacleGapMin: 1180,
+      obstacleGapVar: 540,
+      sky: ["#0f3460", "#2f7fb8", "#90d5f5", "#f8b195", "#243046"],
+      seedOffset: 1009,
+    },
+    {
+      index: 2,
+      number: 3,
+      name: "Solar Apex",
+      distanceM: 1500,
+      timeLimit: 50,
+      checkpoints: [120, 265, 420, 585, 755, 930, 1110, 1300],
+      cpHeights: [330, 210, 455, 235, 450, 225, 395, 290],
+      obstacleGapMin: 980,
+      obstacleGapVar: 470,
+      sky: ["#3b1d5e", "#b84f6f", "#f29c6b", "#fde2a3", "#231e38"],
+      seedOffset: 2027,
+    },
+  ];
+
+  let currentLevelIndex = 0;
+  let currentLevel = LEVELS[0];
+  let RACE_DISTANCE_M = currentLevel.distanceM;
+  let FINISH_X = RACE_DISTANCE_M * PIXELS_PER_METER;
   const MAX_DT = 0.05;
   const PHYSICS_STEP = 1 / 120; // Fixed-size sub-stepping prevents tunneling
   const GRAVITY = 1380;
@@ -32,7 +76,7 @@
   const MAX_ABS_VX = 1480;
   const GROUND_RESTITUTION = 0.2;
   const CEILING_RESTITUTION = 0.28;
-  const FINISH_APRON_X = FINISH_X + 560; // Post-finish braking boundary
+  let FINISH_APRON_X = FINISH_X + 560; // Post-finish braking boundary
   const VIEWPORT_MARGIN_X = 48; // Keep racer comfortably inside left/right screen edges
   const MAX_FUEL = 100;
   const FUEL_BURN_RATE = 23; // Units/sec while actively thrusting
@@ -41,7 +85,7 @@
   const FUEL_REGEN_GROUND = 18; // Faster regen when running/resting on the runway
   const LOW_FUEL_THRESHOLD = 25; // Warning threshold (%)
   const FUEL_RESTART_THRESHOLD = 18; // Recovery threshold after hitting 0%
-  const RACE_TIME_LIMIT_SEC = 45; // Countdown race timer (seconds)
+  let RACE_TIME_LIMIT_SEC = currentLevel.timeLimit; // Countdown race timer (seconds)
   const CHECKPOINT_TIME_BONUS_SEC = 3.0; // Bonus seconds per cleared checkpoint
   const CP_BASE_POINTS = 250;
   const CP_SPEED_TARGET_SEC = 5.6; // Clear CP faster than this for speed bonus
@@ -60,7 +104,8 @@
     COUNTDOWN: "countdown",
     PLAYING: "playing",
     PAUSED: "paused",
-    FINISHED: "finished",
+    LEVEL_COMPLETE: "level_complete",
+    GAME_OVER: "game_over",
   };
 
   // ---------------------------------------------------------------------------
@@ -110,9 +155,11 @@
   const startBestScoreEl = document.getElementById("startBestScore");
   const startBestTimeEl = document.getElementById("startBestTime");
   const pauseScreenEl = document.getElementById("pauseScreen");
+  const pauseLevelBadgeEl = document.getElementById("pauseLevelBadge");
   const finishScreenEl = document.getElementById("finishScreen");
   const finishPlaceEl = document.getElementById("finishPlace");
   const finishTitleEl = document.getElementById("finishTitle");
+  const finishLevelTextEl = document.getElementById("finishLevelText");
   const newRecordBadgeEl = document.getElementById("newRecordBadge");
   const statTimeEl = document.getElementById("statTime");
   const statBestEl = document.getElementById("statBest");
@@ -123,6 +170,13 @@
   const statSpeedBonusEl = document.getElementById("statSpeedBonus");
   const statSmoothBonusEl = document.getElementById("statSmoothBonus");
   const statRingsEl = document.getElementById("statRings");
+  const gameOverScreenEl = document.getElementById("gameOverScreen");
+  const gameOverReasonEl = document.getElementById("gameOverReason");
+  const gameOverLevelTextEl = document.getElementById("gameOverLevelText");
+  const goScoreEl = document.getElementById("goScore");
+  const goBestScoreEl = document.getElementById("goBestScore");
+  const goDistanceEl = document.getElementById("goDistance");
+  const goCheckpointsEl = document.getElementById("goCheckpoints");
   const countdownEl = document.getElementById("countdown");
   const hintToastEl = document.getElementById("hintToast");
   const touchBoostBtn = document.getElementById("touchBoostBtn");
@@ -130,12 +184,32 @@
   const startBtn = document.getElementById("startBtn");
   const resumeBtn = document.getElementById("resumeBtn");
   const pauseRestartBtn = document.getElementById("pauseRestartBtn");
+  const pauseMenuBtn = document.getElementById("pauseMenuBtn");
+  const nextLevelBtn = document.getElementById("nextLevelBtn");
   const restartBtn = document.getElementById("restartBtn");
   const menuBtn = document.getElementById("menuBtn");
+  const gameOverRestartBtn = document.getElementById("gameOverRestartBtn");
+  const gameOverMenuBtn = document.getElementById("gameOverMenuBtn");
+  const levelBtnEls = LEVELS.map((lvl) => document.getElementById(`levelBtn${lvl.index}`));
   const muteBtn = document.getElementById("muteBtn");
   const pauseBtn = document.getElementById("pauseBtn");
 
-  hudTotalDistanceEl.textContent = `/ ${RACE_DISTANCE_M} m`;
+  function applyLevelConfig(index) {
+    currentLevelIndex = clamp(index, 0, LEVELS.length - 1);
+    currentLevel = LEVELS[currentLevelIndex];
+    RACE_DISTANCE_M = currentLevel.distanceM;
+    FINISH_X = RACE_DISTANCE_M * PIXELS_PER_METER;
+    FINISH_APRON_X = FINISH_X + 560;
+    RACE_TIME_LIMIT_SEC = currentLevel.timeLimit;
+    hudTotalDistanceEl.textContent = `/ ${RACE_DISTANCE_M} m`;
+    pauseLevelBadgeEl.textContent = `LEVEL ${currentLevel.number} • ${currentLevel.name.toUpperCase()}`;
+    startBtn.querySelector("span").textContent = `START LEVEL ${currentLevel.number}`;
+    levelBtnEls.forEach((btn, idx) => {
+      if (btn) btn.classList.toggle("active", idx === currentLevelIndex);
+    });
+  }
+
+  applyLevelConfig(0);
 
   // ---------------------------------------------------------------------------
   // Utility Helpers
@@ -565,8 +639,12 @@
 
     if (isSpace || code === "ArrowUp" || code === "KeyW") {
       sound.unlock();
-      if (state === STATE.START || state === STATE.FINISHED) {
-        startRace();
+      if (state === STATE.START || state === STATE.GAME_OVER) {
+        startRace(currentLevelIndex);
+        return;
+      }
+      if (state === STATE.LEVEL_COMPLETE) {
+        startRace((currentLevelIndex + 1) % LEVELS.length);
         return;
       }
       input.thrustKeys.add(isSpace ? "Space" : code);
@@ -584,13 +662,20 @@
         resumeRace();
       }
     } else if (code === "KeyR") {
-      if (state === STATE.PLAYING || state === STATE.PAUSED || state === STATE.FINISHED) {
-        startRace();
+      if (
+        state === STATE.PLAYING ||
+        state === STATE.PAUSED ||
+        state === STATE.LEVEL_COMPLETE ||
+        state === STATE.GAME_OVER
+      ) {
+        startRace(currentLevelIndex);
       }
     } else if (code === "Enter") {
       sound.unlock();
-      if (state === STATE.START || state === STATE.FINISHED) {
-        startRace();
+      if (state === STATE.START || state === STATE.GAME_OVER) {
+        startRace(currentLevelIndex);
+      } else if (state === STATE.LEVEL_COMPLETE) {
+        startRace((currentLevelIndex + 1) % LEVELS.length);
       } else if (state === STATE.PAUSED) {
         resumeRace();
       }
@@ -674,14 +759,30 @@
   touchBoostBtn.addEventListener("pointerleave", endTouchBoost);
 
   // UI Buttons
+  levelBtnEls.forEach((btn, idx) => {
+    if (!btn) return;
+    btn.addEventListener("click", () => {
+      sound.unlock();
+      applyLevelConfig(idx);
+      resetWorld(true);
+    });
+  });
+
   startBtn.addEventListener("click", () => {
     sound.unlock();
-    startRace();
+    startRace(currentLevelIndex);
   });
   resumeBtn.addEventListener("click", () => resumeRace());
-  pauseRestartBtn.addEventListener("click", () => startRace());
-  restartBtn.addEventListener("click", () => startRace());
+  pauseRestartBtn.addEventListener("click", () => startRace(currentLevelIndex));
+  pauseMenuBtn.addEventListener("click", () => goToStartScreen());
+  nextLevelBtn.addEventListener("click", () => {
+    sound.unlock();
+    startRace((currentLevelIndex + 1) % LEVELS.length);
+  });
+  restartBtn.addEventListener("click", () => startRace(currentLevelIndex));
   menuBtn.addEventListener("click", () => goToStartScreen());
+  gameOverRestartBtn.addEventListener("click", () => startRace(currentLevelIndex));
+  gameOverMenuBtn.addEventListener("click", () => goToStartScreen());
   muteBtn.addEventListener("click", () => {
     sound.unlock();
     sound.toggleMute();
@@ -744,7 +845,7 @@
   }
 
   function generateObstacles() {
-    const obRng = createRng(77243);
+    const obRng = createRng(77243 + currentLevel.seedOffset);
     const list = [];
     let x = 2100;
     let idx = 0;
@@ -762,7 +863,7 @@
             y: baseY,
             baseY,
             ampY: 65 + obRng() * 75,
-            speed: 1.55 + obRng() * 0.9,
+            speed: 1.55 + obRng() * 0.9 + currentLevelIndex * 0.25,
             phase: obRng() * Math.PI * 2,
             radius: 25,
             rotorPhase: obRng() * Math.PI * 2,
@@ -796,7 +897,7 @@
             baseY,
             ampX: 55 + obRng() * 45,
             ampY: 42 + obRng() * 38,
-            speed: 1.7 + obRng() * 0.85,
+            speed: 1.7 + obRng() * 0.85 + currentLevelIndex * 0.25,
             phase: obRng() * Math.PI * 2,
             spin: obRng() * Math.PI * 2,
             radius: 24,
@@ -805,7 +906,7 @@
           });
         }
         idx++;
-        x += 1280 + obRng() * 620;
+        x += currentLevel.obstacleGapMin + obRng() * currentLevel.obstacleGapVar;
       } else {
         x += 340;
       }
@@ -814,8 +915,8 @@
   }
 
   function generateCheckpoints() {
-    const patternMeters = [115, 245, 375, 505, 635, 765, 895, 1030];
-    const patternHeights = [355, 225, 430, 275, 445, 235, 365, 300];
+    const patternMeters = currentLevel.checkpoints;
+    const patternHeights = currentLevel.cpHeights;
     return patternMeters.map((m, idx) => ({
       index: idx,
       number: idx + 1,
@@ -1171,7 +1272,8 @@
   function setOverlayVisibility() {
     startScreenEl.classList.toggle("hidden", state !== STATE.START);
     pauseScreenEl.classList.toggle("hidden", state !== STATE.PAUSED);
-    finishScreenEl.classList.toggle("hidden", state !== STATE.FINISHED);
+    finishScreenEl.classList.toggle("hidden", state !== STATE.LEVEL_COMPLETE);
+    gameOverScreenEl.classList.toggle("hidden", state !== STATE.GAME_OVER);
 
     const showHud =
       state === STATE.COUNTDOWN || state === STATE.PLAYING || state === STATE.PAUSED;
@@ -1210,15 +1312,24 @@
     setOverlayVisibility();
   }
 
-  function startRace() {
+  function startRace(levelIndex = currentLevelIndex) {
     clearCountdownTimeout();
     sound.unlock();
+    applyLevelConfig(levelIndex);
     resetWorld(false);
     state = STATE.COUNTDOWN;
     countdownTimer = 2.6;
     lastCountdownLabel = "";
     hintTimer = 0;
     hintToastEl.classList.add("hidden");
+    fuelWarningEl.classList.add("hidden");
+    cpBannerEl.classList.add("hidden");
+    fuelVignetteEl.classList.remove("low", "empty");
+    damageVignetteEl.classList.remove("flash");
+    shieldPillEl.classList.remove("hit");
+    timerPillEl.classList.remove("bonus", "warn", "critical");
+    scorePillEl.classList.remove("bump");
+    hudSmoothChipEl.classList.add("hidden");
     setOverlayVisibility();
     updateHUD();
   }
@@ -1251,19 +1362,33 @@
   function finishRace(outcome = "finish") {
     if (outcome === true) outcome = "timeout";
     if (outcome === false) outcome = "finish";
-    state = STATE.FINISHED;
+    const isDangerEnd = outcome === "timeout" || outcome === "gameover";
+    state = isDangerEnd ? STATE.GAME_OVER : STATE.LEVEL_COMPLETE;
     player.finishTime = raceTime;
     sound.setJetIntensity(0, false);
     clearInputs();
 
     const rank = getPlayerRank();
     let isNewBestTime = false;
-    const isDangerEnd = outcome === "timeout" || outcome === "gameover";
+    const isNewBestScore = score > bestScore;
+    if (isNewBestScore) {
+      bestScore = score;
+      writeStorage(BEST_SCORE_KEY, String(bestScore));
+    }
 
-    if (outcome === "finish") {
+    const distM = clamp(Math.round(player.x / PIXELS_PER_METER), 0, RACE_DISTANCE_M);
+    const levelDesc = `Level ${currentLevel.number} — ${currentLevel.name}`;
+
+    if (!isDangerEnd) {
       const timeBonus = Math.round(Math.max(0, timeLeft) * 25);
       const placeBonus = rank === 1 ? 500 : rank === 2 ? 250 : 100;
       addScore(timeBonus + placeBonus, false);
+
+      const postBonusNewBest = score > bestScore;
+      if (postBonusNewBest) {
+        bestScore = score;
+        writeStorage(BEST_SCORE_KEY, String(bestScore));
+      }
 
       isNewBestTime = bestTime === null || raceTime < bestTime;
       if (isNewBestTime) {
@@ -1272,43 +1397,43 @@
       }
       sound.playFinishFanfare(rank === 1);
       spawnConfetti(player.x + 120, player.y - 40, 85);
+
+      const hasNextLevel = currentLevelIndex < LEVELS.length - 1;
       finishPlaceEl.textContent = `${rank}${ordinal(rank).toUpperCase()} PLACE`;
-      finishTitleEl.textContent = rank === 1 ? "VICTORY!" : "FINISH!";
-    } else if (outcome === "gameover") {
-      sound.playGameOver();
-      finishPlaceEl.textContent = "SHIELD DEPLETED";
-      finishTitleEl.textContent = "GAME OVER";
+      finishPlaceEl.classList.remove("danger");
+      finishTitleEl.textContent = hasNextLevel ? "LEVEL COMPLETED!" : "ALL LEVELS CLEARED!";
+      finishLevelTextEl.textContent = levelDesc;
+      nextLevelBtn.querySelector("span").textContent = hasNextLevel ? "NEXT LEVEL" : "PLAY LEVEL 1";
+
+      newRecordBadgeEl.textContent = postBonusNewBest || isNewBestScore
+        ? "NEW HIGH SCORE"
+        : "NEW BEST TIME";
+      newRecordBadgeEl.classList.toggle("hidden", !postBonusNewBest && !isNewBestScore && !isNewBestTime);
+
+      statScoreEl.textContent = score.toLocaleString();
+      statBestScoreEl.textContent = bestScore.toLocaleString();
+      statTimeEl.textContent = formatTime(raceTime);
+      statBestEl.textContent = bestTime !== null ? formatTime(bestTime) : "--:--.-";
+      statDistanceEl.textContent = `${distM} m`;
+      statSpeedEl.textContent = `${Math.round(player.maxSpeed * 0.145)} km/h`;
+      statSpeedBonusEl.textContent = `+${speedBonusTotal.toLocaleString()}`;
+      statSmoothBonusEl.textContent = `+${smoothBonusTotal.toLocaleString()}`;
+      statRingsEl.textContent = `${player.ringsCollected} / ${boostRings.length}`;
+      statCheckpointsEl.textContent = `${nextCheckpointIndex} / ${checkpoints.length}`;
     } else {
-      sound.playFuelEmpty();
-      finishPlaceEl.textContent = "COUNTDOWN ENDED";
-      finishTitleEl.textContent = "TIME'S UP!";
+      if (outcome === "gameover") {
+        sound.playGameOver();
+        gameOverReasonEl.textContent = "SHIELD DEPLETED";
+      } else {
+        sound.playFuelEmpty();
+        gameOverReasonEl.textContent = "COUNTDOWN ENDED";
+      }
+      gameOverLevelTextEl.textContent = levelDesc;
+      goScoreEl.textContent = score.toLocaleString();
+      goBestScoreEl.textContent = bestScore.toLocaleString();
+      goDistanceEl.textContent = `${distM} m`;
+      goCheckpointsEl.textContent = `${nextCheckpointIndex} / ${checkpoints.length}`;
     }
-
-    finishPlaceEl.classList.toggle("danger", isDangerEnd);
-
-    const isNewBestScore = score > bestScore;
-    if (isNewBestScore) {
-      bestScore = score;
-      writeStorage(BEST_SCORE_KEY, String(bestScore));
-    }
-
-    const distM = clamp(Math.round(player.x / PIXELS_PER_METER), 0, RACE_DISTANCE_M);
-    newRecordBadgeEl.textContent = isNewBestScore
-      ? "NEW HIGH SCORE"
-      : "NEW BEST TIME";
-    newRecordBadgeEl.classList.toggle("hidden", !isNewBestScore && !isNewBestTime);
-
-    statScoreEl.textContent = score.toLocaleString();
-    statBestScoreEl.textContent = bestScore.toLocaleString();
-    statTimeEl.textContent = outcome === "timeout" ? "00:00.0" : formatTime(raceTime);
-    statBestEl.textContent = bestTime !== null ? formatTime(bestTime) : "--:--.-";
-    statDistanceEl.textContent = `${distM} m`;
-    statSpeedEl.textContent = `${Math.round(player.maxSpeed * 0.145)} km/h`;
-    statSpeedBonusEl.textContent = `+${speedBonusTotal.toLocaleString()}`;
-    statSmoothBonusEl.textContent = `+${smoothBonusTotal.toLocaleString()}`;
-    statRingsEl.textContent = `${player.ringsCollected} / ${boostRings.length}`;
-    statCheckpointsEl.textContent = `${nextCheckpointIndex} / ${checkpoints.length}`;
-    restartBtn.querySelector("span").textContent = isDangerEnd ? "TRY AGAIN" : "RACE AGAIN";
 
     hintToastEl.classList.add("hidden");
     fuelWarningEl.classList.add("hidden");
@@ -2579,7 +2704,7 @@
       return;
     }
 
-    if (state === STATE.FINISHED) {
+    if (state === STATE.LEVEL_COMPLETE || state === STATE.GAME_OVER) {
       // Graceful post-finish coast with air drag & ground braking friction
       player.thrusting = false;
       player.boosting = false;
@@ -2716,13 +2841,14 @@
     ctx.save();
     ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
 
-    // Fill outer background gradient (edge-to-edge full bleed)
+    // Fill outer background gradient (edge-to-edge full bleed, themed per level)
+    const skyColors = currentLevel.sky;
     const skyGrad = ctx.createLinearGradient(0, 0, 0, view.cssH);
-    skyGrad.addColorStop(0, "#124b85");
-    skyGrad.addColorStop(0.46, "#4daae0");
-    skyGrad.addColorStop(0.76, "#b7e4f9");
-    skyGrad.addColorStop(0.88, "#fbd49b");
-    skyGrad.addColorStop(1, "#26364d");
+    skyGrad.addColorStop(0, skyColors[0]);
+    skyGrad.addColorStop(0.46, skyColors[1]);
+    skyGrad.addColorStop(0.76, skyColors[2]);
+    skyGrad.addColorStop(0.88, skyColors[3]);
+    skyGrad.addColorStop(1, skyColors[4]);
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, view.cssW, view.cssH);
 

@@ -138,27 +138,52 @@
           <span class="title-accent">JETPACK</span> RACE
         </h1>
         <p class="subtitle">
-          Launch across the skyway canyon, thread through boost rings, and beat your rivals to the checkered gantry.
+          Fly through every checkpoint in order, manage your fuel, dodge hazards, and beat the clock to the finish gantry.
         </p>
+
+        <div class="level-select" role="group" aria-label="Select level">
+          <button type="button" class="level-chip active" data-level="0" id="levelBtn0">
+            <span class="lvl-num">LEVEL 1</span>
+            <span class="lvl-name">Skyway Canyon</span>
+          </button>
+          <button type="button" class="level-chip" data-level="1" id="levelBtn1">
+            <span class="lvl-num">LEVEL 2</span>
+            <span class="lvl-name">Turbine Gorge</span>
+          </button>
+          <button type="button" class="level-chip" data-level="2" id="levelBtn2">
+            <span class="lvl-num">LEVEL 3</span>
+            <span class="lvl-name">Solar Apex</span>
+          </button>
+        </div>
 
         <div class="controls-grid" aria-label="Game controls">
           <div class="control-item">
-            <kbd>Space</kbd><span class="or">/</span><kbd>↑</kbd><span class="or">/</span><kbd>Hold</kbd>
-            <span class="ctrl-desc">Jetpack Thrust</span>
+            <kbd>Space</kbd><span class="or">/</span><kbd>↑</kbd><span class="or">/</span><kbd>Click</kbd>
+            <span class="ctrl-desc">Thrust Up</span>
           </div>
           <div class="control-item">
             <kbd>←</kbd><kbd>→</kbd><span class="or">/</span><kbd>A</kbd><kbd>D</kbd>
-            <span class="ctrl-desc">Pitch &amp; Pace</span>
+            <span class="ctrl-desc">Move &amp; Brake</span>
           </div>
           <div class="control-item">
             <kbd>Shift</kbd>
             <span class="ctrl-desc">Turbo Boost</span>
           </div>
+          <div class="control-item">
+            <kbd>P</kbd><span class="or">/</span><kbd>R</kbd>
+            <span class="ctrl-desc">Pause / Restart</span>
+          </div>
         </div>
+
+        <ul class="instructions-list" aria-label="How to play">
+          <li><strong>Checkpoints:</strong> Pass through all golden gates in order (<code>1→N</code>) to earn speed &amp; smooth-flight bonus points.</li>
+          <li><strong>Fuel &amp; Boost:</strong> Release thrust to regenerate fuel or hit emerald fuel stations to refill to 100%.</li>
+          <li><strong>Hazards:</strong> You have <strong>3 shields</strong>—dodge patrol drones, plasma barriers, and spinning mines.</li>
+        </ul>
 
         <div class="actions">
           <button type="button" class="btn btn-primary" id="startBtn">
-            <span>START RACE</span>
+            <span>START LEVEL 1</span>
             <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
               <polygon points="6 4 20 12 6 20 6 4"></polygon>
             </svg>
@@ -173,24 +198,39 @@
       </div>
     </section>
 
-    <!-- Pause Overlay -->
+    <!-- Pause Screen Overlay -->
     <section class="overlay hidden" id="pauseScreen" aria-labelledby="pauseTitle">
       <div class="panel compact-panel">
+        <div class="badge" id="pauseLevelBadge">LEVEL 1 • SKYWAY CANYON</div>
         <h2 class="overlay-title" id="pauseTitle">PAUSED</h2>
-        <p class="subtitle">Ready to fire up the thrusters again?</p>
-        <div class="actions stack-sm">
-          <button type="button" class="btn btn-primary" id="resumeBtn">RESUME</button>
-          <button type="button" class="btn btn-secondary" id="pauseRestartBtn">RESTART</button>
+        <p class="subtitle">Take a breather—restart this level anytime without refreshing.</p>
+        <div class="mini-hints">
+          <span><kbd>Space</kbd> / Click: Thrust</span>
+          <span><kbd>A</kbd><kbd>D</kbd>: Move</span>
+          <span><kbd>P</kbd>: Resume</span>
+          <span><kbd>R</kbd>: Restart</span>
+        </div>
+        <div class="actions stack-col">
+          <button type="button" class="btn btn-primary" id="resumeBtn">
+            <span>RESUME</span>
+          </button>
+          <button type="button" class="btn btn-secondary" id="pauseRestartBtn">
+            <span>RESTART LEVEL</span>
+          </button>
+          <button type="button" class="btn btn-ghost" id="pauseMenuBtn">
+            <span>TITLE SCREEN</span>
+          </button>
         </div>
       </div>
     </section>
 
-    <!-- Finish Overlay -->
+    <!-- Level Completed Screen Overlay -->
     <section class="overlay hidden" id="finishScreen" aria-labelledby="finishTitle">
       <div class="panel finish-panel">
         <div class="finish-place" id="finishPlace">1ST PLACE</div>
-        <h2 class="overlay-title" id="finishTitle">FINISH!</h2>
-        <div class="new-record hidden" id="newRecordBadge">NEW BEST TIME</div>
+        <h2 class="overlay-title" id="finishTitle">LEVEL COMPLETED!</h2>
+        <p class="level-subtitle" id="finishLevelText">Level 1 — Skyway Canyon</p>
+        <div class="new-record hidden" id="newRecordBadge">NEW HIGH SCORE</div>
 
         <div class="stats-grid">
           <div class="stat-card stat-card-accent">
@@ -211,7 +251,7 @@
           </div>
           <div class="stat-card">
             <span class="stat-label">Checkpoints</span>
-            <span class="stat-value mono" id="statCheckpoints">0 / 8</span>
+            <span class="stat-value mono" id="statCheckpoints">0 / 6</span>
           </div>
           <div class="stat-card">
             <span class="stat-label">Speed Bonus</span>
@@ -232,10 +272,55 @@
         </div>
 
         <div class="actions stack-sm">
-          <button type="button" class="btn btn-primary" id="restartBtn">
-            <span>RACE AGAIN</span>
+          <button type="button" class="btn btn-primary" id="nextLevelBtn">
+            <span>NEXT LEVEL</span>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
           </button>
-          <button type="button" class="btn btn-secondary" id="menuBtn">TITLE SCREEN</button>
+          <button type="button" class="btn btn-secondary" id="restartBtn">
+            <span>RESTART LEVEL</span>
+          </button>
+          <button type="button" class="btn btn-ghost" id="menuBtn">
+            <span>TITLE SCREEN</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game Over Screen Overlay -->
+    <section class="overlay hidden" id="gameOverScreen" aria-labelledby="gameOverTitle">
+      <div class="panel finish-panel gameover-panel">
+        <div class="finish-place danger" id="gameOverReason">SHIELD DEPLETED</div>
+        <h2 class="overlay-title gameover-title" id="gameOverTitle">GAME OVER</h2>
+        <p class="level-subtitle" id="gameOverLevelText">Level 1 — Skyway Canyon</p>
+
+        <div class="stats-grid">
+          <div class="stat-card stat-card-accent">
+            <span class="stat-label">Score</span>
+            <span class="stat-value mono" id="goScore">0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Best Score</span>
+            <span class="stat-value mono" id="goBestScore">0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Distance</span>
+            <span class="stat-value mono" id="goDistance">0 m</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Checkpoints</span>
+            <span class="stat-value mono" id="goCheckpoints">0 / 6</span>
+          </div>
+        </div>
+
+        <div class="actions stack-sm">
+          <button type="button" class="btn btn-primary" id="gameOverRestartBtn">
+            <span>RESTART LEVEL</span>
+          </button>
+          <button type="button" class="btn btn-secondary" id="gameOverMenuBtn">
+            <span>TITLE SCREEN</span>
+          </button>
         </div>
       </div>
     </section>
