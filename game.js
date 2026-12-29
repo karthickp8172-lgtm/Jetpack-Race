@@ -283,6 +283,10 @@
   const goDistanceEl = document.getElementById("goDistance");
   const goCheckpointsEl = document.getElementById("goCheckpoints");
   const countdownEl = document.getElementById("countdown");
+  const levelTransitionEl = document.getElementById("levelTransition");
+  const ltTagEl = document.getElementById("ltTag");
+  const ltTitleEl = document.getElementById("ltTitle");
+  const ltSubEl = document.getElementById("ltSub");
   const hintToastEl = document.getElementById("hintToast");
   const touchBoostBtn = document.getElementById("touchBoostBtn");
 
@@ -1824,6 +1828,7 @@
       // Livery colors
       colors: config.colors,
       scarfTrail: Array.from({ length: 10 }, () => ({ x: config.startX, y: GROUND_Y - 40 })),
+      jetTrail: [],
     };
   }
 
@@ -1901,6 +1906,17 @@
   let confetti = [];
   let ripples = [];
   let floatingTexts = [];
+  let explosions = [];
+  let levelTransitionTimer = null;
+  const envRng = createRng(44119);
+  const envMotes = Array.from({ length: 34 }, () => ({
+    x: envRng() * 1800,
+    y: CEILING_Y + envRng() * (GROUND_Y - CEILING_Y),
+    r: 1.5 + envRng() * 2.8,
+    speed: 24 + envRng() * 68,
+    drift: (envRng() - 0.5) * 32,
+    phase: envRng() * Math.PI * 2,
+  }));
   let lowFuelBeepCooldown = 0;
   let hitstopTimer = 0;
   let damageVignetteTimer = 0;
@@ -2034,6 +2050,7 @@
     confetti = [];
     ripples = [];
     floatingTexts = [];
+    explosions = [];
     lowFuelBeepCooldown = 0;
     raceTime = 0;
     screenShake = 0;
@@ -2085,6 +2102,26 @@
     setOverlayVisibility();
   }
 
+  function playLevelTransition(lvl) {
+    if (!levelTransitionEl) return;
+    ltTagEl.textContent = `LEVEL ${lvl.number} • ${lvl.difficulty}`;
+    ltTitleEl.textContent = lvl.name.toUpperCase();
+    ltSubEl.textContent =
+      lvl.number === 1
+        ? "OPEN SKY TRAINING RUN"
+        : lvl.number === 5
+        ? "FINAL COSMIC CHALLENGE"
+        : "PREPARE FOR LAUNCH";
+    levelTransitionEl.className = "level-transition";
+    if (lvl.theme) levelTransitionEl.classList.add(`theme-${lvl.theme}`);
+    void levelTransitionEl.offsetWidth;
+    if (levelTransitionTimer !== null) window.clearTimeout(levelTransitionTimer);
+    levelTransitionTimer = window.setTimeout(() => {
+      levelTransitionEl.classList.add("hidden");
+      levelTransitionTimer = null;
+    }, 1150);
+  }
+
   function startRace(levelIndex = currentLevelIndex) {
     if (!isLevelUnlocked(levelIndex)) {
       showLockNotice(levelIndex);
@@ -2095,6 +2132,7 @@
     lockNoticeEl.classList.add("hidden");
     unlockBadgeEl.classList.add("hidden");
     applyLevelConfig(levelIndex);
+    playLevelTransition(currentLevel);
     resetWorld(false);
     state = STATE.COUNTDOWN;
     countdownTimer = 2.6;
@@ -2253,32 +2291,54 @@
   }
 
   function spawnImpactExplosion(x, y, isFatal = false) {
-    const count = isFatal ? 44 : 24;
+    // Glowing radial core flash bloom
+    explosions.push({
+      x,
+      y,
+      r: isFatal ? 22 : 14,
+      maxR: isFatal ? 115 : 74,
+      life: 0,
+      maxLife: isFatal ? 0.42 : 0.28,
+    });
+
+    const count = isFatal ? 50 : 28;
     const palette = ["#ffffff", "#fde047", "#fb923c", "#ef4444", "#991b1b"];
     for (let i = 0; i < count; i++) {
-      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.3;
-      const spd = (isFatal ? 160 : 120) + Math.random() * (isFatal ? 290 : 210);
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+      const spd = (isFatal ? 170 : 120) + Math.random() * (isFatal ? 320 : 230);
+      const isDebris = i % 5 === 0;
       pushParticle({
         x,
         y,
-        vx: Math.cos(ang) * spd + player.vx * 0.18,
-        vy: Math.sin(ang) * spd,
-        size: (isFatal ? 4.8 : 3.5) + Math.random() * 4,
+        vx: Math.cos(ang) * spd + player.vx * 0.16,
+        vy: Math.sin(ang) * spd - (isDebris ? 65 : 0),
+        size: isDebris ? 5 + Math.random() * 4.5 : (isFatal ? 4.8 : 3.5) + Math.random() * 4,
+        rot: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 16,
         life: 0,
-        maxLife: (isFatal ? 0.55 : 0.36) + Math.random() * 0.25,
-        color: palette[i % palette.length],
-        type: i % 3 === 0 ? "smoke" : "spark",
-        shadeColor: "#334155",
+        maxLife: isDebris ? 0.75 + Math.random() * 0.35 : (isFatal ? 0.56 : 0.36) + Math.random() * 0.25,
+        color: isDebris ? "#334155" : palette[i % palette.length],
+        type: isDebris ? "debris" : i % 3 === 0 ? "smoke" : "spark",
+        shadeColor: "#1e293b",
       });
     }
     ripples.push({
       x,
       y,
       radius: 18,
-      maxRadius: isFatal ? 185 : 118,
+      maxRadius: isFatal ? 195 : 122,
       life: 0,
-      maxLife: isFatal ? 0.55 : 0.38,
+      maxLife: isFatal ? 0.58 : 0.38,
       color: "#ef4444",
+    });
+    ripples.push({
+      x,
+      y,
+      radius: 10,
+      maxRadius: isFatal ? 140 : 88,
+      life: 0,
+      maxLife: isFatal ? 0.42 : 0.28,
+      color: "#fde047",
     });
   }
 
@@ -3525,7 +3585,54 @@
       } else if (p.type === "spark") {
         p.vx *= Math.pow(0.65, dt);
         p.vy *= Math.pow(0.65, dt);
+      } else if (p.type === "debris") {
+        p.vy += 620 * dt;
+        p.rot += (p.rotSpeed || 0) * dt;
       }
+    }
+
+    // Core explosion flash blooms
+    for (let i = explosions.length - 1; i >= 0; i--) {
+      const ex = explosions[i];
+      ex.life += dt;
+      if (ex.life >= ex.maxLife) {
+        explosions.splice(i, 1);
+        continue;
+      }
+      ex.r = lerp(ex.r, ex.maxR, 1 - Math.exp(-10 * dt));
+    }
+
+    // Continuous jetpack flame ribbon contrails
+    for (const r of [player, ...rivals]) {
+      if (!r) continue;
+      for (let i = r.jetTrail.length - 1; i >= 0; i--) {
+        r.jetTrail[i].age += dt;
+        if (r.jetTrail[i].age > 0.34) r.jetTrail.splice(i, 1);
+      }
+      if (r.flamePower > 0.22) {
+        const nozzles = getNozzleWorldPositions(r);
+        r.jetTrail.push({
+          x: (nozzles[0].x + nozzles[1].x) * 0.5,
+          y: (nozzles[0].y + nozzles[1].y) * 0.5 + 4,
+          age: 0,
+          turbo: r.flamePower > 1.15,
+          power: r.flamePower,
+        });
+        if (r.jetTrail.length > 26) r.jetTrail.shift();
+      }
+    }
+
+    // Universal environmental motes (sky pollen / factory steam embers / space stardust)
+    for (const em of envMotes) {
+      em.phase += dt * 2.4;
+      em.x -= (player.vx * 0.1 + em.speed) * dt;
+      em.y += (currentLevel.theme === "factory" ? -28 : em.drift) * dt;
+      if (em.x < -30) {
+        em.x = view.worldW + 40;
+        em.y = CEILING_Y + Math.random() * (GROUND_Y - CEILING_Y);
+      }
+      if (em.y < CEILING_Y + 8) em.y = GROUND_Y - 12;
+      if (em.y > GROUND_Y - 8) em.y = CEILING_Y + 12;
     }
 
     // Ripples
@@ -3909,12 +4016,15 @@
     drawCheckpoints(true);
 
     drawRipples();
+    drawExplosions();
     drawSpeedLines();
     if (currentLevel.theme === "neon") {
       drawNeonMotes();
     } else if (currentLevel.theme === "storm") {
       drawRainAndLightning();
       drawWindHUD();
+    } else {
+      drawEnvMotes();
     }
     drawCheckpointIndicator();
     drawFloatingTexts();
@@ -5505,7 +5615,7 @@
         ctx.fillStyle = curtain;
         ctx.fillRect(sx - curtainW, topY, curtainW * 2, cp.halfHeight * 2);
 
-        // Animated direction chevrons flowing through active next checkpoint
+        // Animated direction chevrons & rising glow sparkles inside active next checkpoint
         if (isNext || isMissed) {
           ctx.strokeStyle = isMissed ? `rgba(254, 202, 202, ${0.8 * pulse})` : `rgba(255, 251, 235, ${0.82 * pulse})`;
           ctx.lineWidth = 3;
@@ -5522,6 +5632,19 @@
             ctx.lineTo(cx - dir * 7, cy + 9);
             ctx.stroke();
           }
+
+          // Rising energy sparkles within the glowing checkpoint gate
+          ctx.fillStyle = isMissed ? "#fecaca" : currentLevel.theme === "space" ? "#a5f3fc" : "#fef08a";
+          for (let s = 0; s < 5; s++) {
+            const frac = ((globalTime * 0.9 + s * 0.21 + cp.index * 0.3) % 1);
+            const sy = botY - frac * (cp.halfHeight * 2);
+            const sparkX = sx + Math.sin(globalTime * 4 + s * 2.1) * 14;
+            ctx.globalAlpha = Math.sin(frac * Math.PI) * 0.88;
+            ctx.beginPath();
+            ctx.arc(sparkX, sy, 2.2 + (s % 2), 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
         }
 
         // Vertical activation flash beam
@@ -6124,6 +6247,75 @@
     ctx.restore();
   }
 
+  function drawJetTrail(r) {
+    const pts = r.jetTrail;
+    if (!pts || pts.length < 2) return;
+    ctx.save();
+    ctx.lineCap = "round";
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      const lifeRatio = clamp(1 - b.age / 0.34, 0, 1);
+      const w = (b.turbo ? 13 : 9.5) * lifeRatio;
+      ctx.globalAlpha = lifeRatio * (b.turbo ? 0.62 : 0.48);
+      ctx.strokeStyle = b.turbo ? "#38bdf8" : "#fb923c";
+      ctx.lineWidth = Math.max(1.5, w);
+      ctx.beginPath();
+      ctx.moveTo(a.x - cameraX, a.y);
+      ctx.lineTo(b.x - cameraX, b.y);
+      ctx.stroke();
+
+      ctx.globalAlpha = lifeRatio * 0.72;
+      ctx.strokeStyle = b.turbo ? "#e0f2fe" : "#fef08a";
+      ctx.lineWidth = Math.max(0.8, w * 0.42);
+      ctx.beginPath();
+      ctx.moveTo(a.x - cameraX, a.y);
+      ctx.lineTo(b.x - cameraX, b.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawExplosions() {
+    if (explosions.length === 0) return;
+    ctx.save();
+    for (const ex of explosions) {
+      const t = ex.life / ex.maxLife;
+      const alpha = (1 - t) * (1 - t);
+      const sx = ex.x - cameraX;
+      const grad = ctx.createRadialGradient(sx, ex.y, 2, sx, ex.y, ex.r);
+      grad.addColorStop(0, `rgba(255, 255, 255, ${0.95 * alpha})`);
+      grad.addColorStop(0.32, `rgba(253, 224, 71, ${0.78 * alpha})`);
+      grad.addColorStop(0.68, `rgba(249, 115, 22, ${0.42 * alpha})`);
+      grad.addColorStop(1, "rgba(239, 68, 68, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(sx, ex.y, ex.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawEnvMotes() {
+    const theme = currentLevel.theme;
+    ctx.save();
+    for (const em of envMotes) {
+      const alpha = 0.25 + Math.sin(em.phase) * 0.25;
+      ctx.globalAlpha = Math.max(0.08, alpha);
+      if (theme === "factory") {
+        ctx.fillStyle = em.r > 2.8 ? "#fbbf24" : "#94a3b8";
+      } else if (theme === "space") {
+        ctx.fillStyle = em.r > 2.6 ? "#67e8f9" : "#e9d5ff";
+      } else {
+        ctx.fillStyle = "rgba(255, 251, 235, 0.9)";
+      }
+      ctx.beginPath();
+      ctx.arc(em.x, em.y, em.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawRacer(r) {
     const sx = r.x - cameraX;
     if (sx < -140 || sx > view.worldW + 140) return;
@@ -6141,6 +6333,9 @@
       ctx.save();
       ctx.globalAlpha = 0.42;
     }
+
+    // 0. Glowing continuous jetpack flame ribbon contrail
+    drawJetTrail(r);
 
     // 1. Flowing tapered racing scarf in world space behind the character
     drawScarfRibbon(r);
@@ -6520,6 +6715,19 @@
         ctx.moveTo(sx, p.y);
         ctx.lineTo(sx - p.vx * 0.032, p.y - p.vy * 0.032);
         ctx.stroke();
+      } else if (p.type === "debris") {
+        // Spinning metallic explosion fragment
+        const alpha = 1 - t;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(sx, p.y);
+        ctx.rotate(p.rot || 0);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.size * 0.6, -p.size * 0.35, p.size * 1.2, p.size * 0.7);
+        ctx.strokeStyle = "#f97316";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-p.size * 0.6, -p.size * 0.35, p.size * 1.2, p.size * 0.7);
+        ctx.restore();
       }
     }
     ctx.globalAlpha = 1;
