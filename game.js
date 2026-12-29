@@ -33,20 +33,24 @@
     {
       index: 1,
       number: 2,
-      name: "Turbine Gorge",
+      name: "Industrial Factory",
+      theme: "factory",
       distanceM: 1250,
-      timeLimit: 46,
-      checkpoints: [125, 270, 425, 580, 740, 900, 1070],
-      cpHeights: [345, 220, 445, 255, 420, 240, 355],
-      cpHalfHeight: 84,
+      timeLimit: 48,
+      checkpoints: [130, 270, 420, 575, 735, 900, 1080],
+      cpHeights: [365, 200, 465, 235, 445, 210, 350],
+      cpHalfHeight: 62, // Narrow precision checkpoint paths
       stationaryOnly: false,
-      fuelBurnMult: 1,
-      fuelRegenMult: 1,
+      fuelBurnMult: 1.12,
+      fuelRegenMult: 0.9,
+      fuelStationMeters: [345, 655, 980],
+      speedMult: 1.07,
+      gravityMult: 1.06,
       showFlightPath: false,
       extraClouds: false,
-      obstacleGapMin: 1180,
-      obstacleGapVar: 540,
-      sky: ["#0f3460", "#2f7fb8", "#90d5f5", "#f8b195", "#243046"],
+      obstacleGapMin: 1120,
+      obstacleGapVar: 480,
+      sky: ["#101722", "#1b2636", "#253447", "#332e2c", "#141a24"],
       seedOffset: 1009,
     },
     {
@@ -852,6 +856,33 @@
   let checkpoints = [];
   let checkpointPipEls = [];
   let obstacles = [];
+  let platforms = [];
+  let bgFans = Array.from({ length: 10 }, (_, i) => ({
+    x: i * 420 + 180,
+    y: 265 + (i % 3) * 85,
+    r: 68 + (i % 2) * 26,
+    phase: i * 1.1,
+    speed: (i % 2 === 0 ? 1 : -1) * (0.75 + (i % 3) * 0.2),
+  }));
+
+  function generatePlatforms() {
+    if (currentLevel.theme !== "factory") return [];
+    const layout = [
+      { m: 195, y: 460, w: 220, h: 28 },
+      { m: 345, y: 430, w: 240, h: 28 }, // Fuel staging deck
+      { m: 495, y: 260, w: 210, h: 28 },
+      { m: 655, y: 485, w: 250, h: 28 }, // Mid-factory refuel catwalk
+      { m: 820, y: 315, w: 220, h: 28 },
+      { m: 980, y: 455, w: 230, h: 28 }, // Late-stretch refuel deck
+    ];
+    return layout.map((p) => ({
+      x: p.m * PIXELS_PER_METER,
+      y: p.y,
+      w: p.w,
+      h: p.h,
+      halfW: p.w * 0.5,
+    }));
+  }
 
   function isClearOfKeyFeatures(x) {
     if (x < 1450 || x > FINISH_X - 1350) return false;
@@ -882,6 +913,52 @@
           y2,
           halfWidth: 16,
           pulse: s.meters * 0.05,
+          hitFlash: 0,
+          hitCooldown: 0,
+        };
+      });
+    }
+
+    // Level 2: Futuristic Industrial Factory machinery (pistons, rotating fans, barriers)
+    if (currentLevel.theme === "factory") {
+      const factoryHazards = [
+        { type: "piston", m: 215, fromTop: true, baseLen: 135, stroke: 95, speed: 2.35, phase: 0.4 },
+        { type: "fan", m: 305, y: 430, radius: 42, speed: 5.2, phase: 0.0 },
+        { type: "piston", m: 465, fromTop: false, baseLen: 130, stroke: 100, speed: 2.55, phase: 1.8 },
+        { type: "fan", m: 530, y: 425, radius: 44, speed: -5.8, phase: 1.2 },
+        { type: "piston", m: 615, fromTop: true, baseLen: 140, stroke: 105, speed: 2.75, phase: 2.6 },
+        { type: "fan", m: 775, y: 230, radius: 44, speed: 6.0, phase: 0.8 },
+        { type: "piston", m: 860, fromTop: false, baseLen: 135, stroke: 105, speed: 2.65, phase: 0.9 },
+        { type: "fan", m: 945, y: 390, radius: 46, speed: -6.4, phase: 2.1 },
+        { type: "piston", m: 1035, fromTop: true, baseLen: 130, stroke: 92, speed: 2.8, phase: 3.1 },
+        { type: "fan", m: 1140, y: 280, radius: 44, speed: 6.2, phase: 1.6 },
+      ];
+      return factoryHazards.map((h) => {
+        if (h.type === "piston") {
+          const x = h.m * PIXELS_PER_METER;
+          const len = h.baseLen;
+          return {
+            type: "piston",
+            x,
+            fromTop: h.fromTop,
+            baseLen: h.baseLen,
+            stroke: h.stroke,
+            speed: h.speed,
+            phase: h.phase,
+            halfWidth: 26,
+            y1: h.fromTop ? CEILING_Y : GROUND_Y - len,
+            y2: h.fromTop ? CEILING_Y + len : GROUND_Y,
+            hitFlash: 0,
+            hitCooldown: 0,
+          };
+        }
+        return {
+          type: "fan",
+          x: h.m * PIXELS_PER_METER,
+          y: h.y,
+          radius: h.radius,
+          speed: h.speed,
+          spin: h.phase,
           hitFlash: 0,
           hitCooldown: 0,
         };
@@ -1019,13 +1096,17 @@
   }
 
   function generateFuelStations() {
-    // Explicit easy-to-spot learning stations on Level 1
+    // Explicit strategic stations for Level 1 & Level 2
     if (Array.isArray(currentLevel.fuelStationMeters)) {
       return currentLevel.fuelStationMeters.map((m, idx) => {
-        const isGround = idx % 2 === 0;
+        const isGround = currentLevel.theme === "factory" ? idx !== 1 : idx % 2 === 0;
+        let y = isGround ? GROUND_Y : 335;
+        if (currentLevel.theme === "factory") {
+          y = idx === 0 ? 430 : idx === 1 ? 295 : 455;
+        }
         return {
           x: m * PIXELS_PER_METER,
-          y: isGround ? GROUND_Y : 335,
+          y,
           type: isGround ? "ground" : "air",
           used: false,
           pulse: idx * 1.4,
@@ -1298,6 +1379,7 @@
     boostRings = generateCourseRings();
     fuelStations = generateFuelStations();
     checkpoints = generateCheckpoints();
+    platforms = generatePlatforms();
     obstacles = generateObstacles();
     buildCheckpointTrackPips();
     hitstopTimer = 0;
