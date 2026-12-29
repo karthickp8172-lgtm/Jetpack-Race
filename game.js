@@ -13,16 +13,23 @@
       index: 0,
       number: 1,
       name: "Skyway Canyon",
+      difficulty: "EASY",
       distanceM: 1000,
       timeLimit: 48,
+      cpTimeBonus: 3.5,
       checkpoints: [130, 275, 425, 575, 725, 870],
       cpHeights: [360, 305, 375, 295, 365, 330],
       cpHalfHeight: 112,
+      cpHoverAmp: 0, // Steady checkpoints for learning
+      cpHoverSpeed: 0,
       stationaryOnly: true,
       maxObstacles: 3,
-      fuelBurnMult: 0.72,
-      fuelRegenMult: 1.25,
+      fuelBurnMult: 0.65,
+      fuelRegenMult: 1.35,
       fuelStationMeters: [340, 650],
+      speedMult: 1.0,
+      gravityMult: 0.96,
+      rivalSpeedMult: 0.94,
       showFlightPath: true,
       extraClouds: true,
       obstacleGapMin: 2100,
@@ -34,18 +41,23 @@
       index: 1,
       number: 2,
       name: "Industrial Factory",
+      difficulty: "NORMAL",
       theme: "factory",
       distanceM: 1250,
       timeLimit: 48,
+      cpTimeBonus: 3.0,
       checkpoints: [130, 270, 420, 575, 735, 900, 1080],
       cpHeights: [365, 200, 465, 235, 445, 210, 350],
       cpHalfHeight: 62, // Narrow precision checkpoint paths
+      cpHoverAmp: 8,
+      cpHoverSpeed: 1.6,
       stationaryOnly: false,
-      fuelBurnMult: 1.12,
-      fuelRegenMult: 0.9,
+      fuelBurnMult: 0.85,
+      fuelRegenMult: 1.1,
       fuelStationMeters: [345, 655, 980],
       speedMult: 1.07,
-      gravityMult: 1.06,
+      gravityMult: 1.04,
+      rivalSpeedMult: 1.0,
       showFlightPath: false,
       extraClouds: false,
       obstacleGapMin: 1120,
@@ -57,18 +69,23 @@
       index: 2,
       number: 3,
       name: "Neon City",
+      difficulty: "HARD",
       theme: "neon",
       distanceM: 1500,
       timeLimit: 50,
+      cpTimeBonus: 2.5,
       checkpoints: [125, 275, 430, 595, 765, 935, 1115, 1300],
       cpHeights: [330, 195, 470, 215, 465, 200, 420, 280],
-      cpHalfHeight: 50, // Smallest precision checkpoints
+      cpHalfHeight: 50, // Compact precision checkpoints
+      cpHoverAmp: 16,
+      cpHoverSpeed: 2.2,
       stationaryOnly: false,
-      fuelBurnMult: 1.24, // Tighter limited fuel
-      fuelRegenMult: 0.78,
-      fuelStationMeters: [515, 1025], // Only 2 strategic mid-air pods
-      speedMult: 1.15,
-      gravityMult: 1.1,
+      fuelBurnMult: 1.02,
+      fuelRegenMult: 0.95,
+      fuelStationMeters: [495, 1005], // Strategic mid-air pods
+      speedMult: 1.14,
+      gravityMult: 1.08,
+      rivalSpeedMult: 1.07,
       showFlightPath: false,
       extraClouds: false,
       obstacleGapMin: 880,
@@ -80,18 +97,23 @@
       index: 3,
       number: 4,
       name: "Storm Surge",
+      difficulty: "EXPERT",
       theme: "storm",
       distanceM: 1650,
-      timeLimit: 55,
+      timeLimit: 54,
+      cpTimeBonus: 2.5,
       checkpoints: [120, 265, 420, 585, 760, 935, 1110, 1295, 1480],
       cpHeights: [360, 185, 495, 195, 480, 200, 485, 225, 340],
-      cpHalfHeight: 46, // Most challenging precision checkpoints
+      cpHalfHeight: 46, // Challenging storm gates
+      cpHoverAmp: 22,
+      cpHoverSpeed: 2.6,
       stationaryOnly: false,
-      fuelBurnMult: 1.28,
-      fuelRegenMult: 0.76,
-      fuelStationMeters: [500, 1020],
-      speedMult: 1.18,
+      fuelBurnMult: 1.14,
+      fuelRegenMult: 0.86,
+      fuelStationMeters: [460, 920, 1340],
+      speedMult: 1.19,
       gravityMult: 1.12,
+      rivalSpeedMult: 1.13,
       windEnabled: true,
       showFlightPath: false,
       extraClouds: false,
@@ -104,18 +126,23 @@
       index: 4,
       number: 5,
       name: "Outer Space",
+      difficulty: "EXTREME",
       theme: "space",
       distanceM: 1800,
-      timeLimit: 58,
+      timeLimit: 56,
+      cpTimeBonus: 2.2,
       checkpoints: [120, 270, 425, 590, 760, 940, 1120, 1300, 1480, 1650],
       cpHeights: [330, 175, 495, 190, 485, 180, 490, 200, 445, 300],
-      cpHalfHeight: 38, // Extremely narrow precision cosmic checkpoints
+      cpHalfHeight: 38, // Extremely narrow cosmic checkpoints
+      cpHoverAmp: 28,
+      cpHoverSpeed: 3.1,
       stationaryOnly: false,
-      fuelBurnMult: 1.36, // Severely limited fuel economy
-      fuelRegenMult: 0.7,
-      fuelStationMeters: [620, 1240], // Only 2 deep-space refuel pods
-      speedMult: 1.24,
+      fuelBurnMult: 1.24,
+      fuelRegenMult: 0.78,
+      fuelStationMeters: [460, 920, 1380], // Challenging but fair deep-space pods
+      speedMult: 1.25,
       gravityMult: 1.15,
+      rivalSpeedMult: 1.19,
       windEnabled: false,
       showFlightPath: false,
       extraClouds: false,
@@ -369,10 +396,10 @@
         fillEl.style.width = `${pct}%`;
       }
       if (metaEl) {
-        if (!unlocked) metaEl.textContent = "LOCKED";
+        if (!unlocked) metaEl.textContent = `LOCKED • ${lvl.difficulty}`;
         else if (completed) metaEl.textContent = "CLEARED";
-        else if (data.bestPct > 0) metaEl.textContent = `${Math.round(data.bestPct)}%`;
-        else metaEl.textContent = "READY";
+        else if (data.bestPct > 0) metaEl.textContent = `${lvl.difficulty} • ${Math.round(data.bestPct)}%`;
+        else metaEl.textContent = lvl.difficulty;
       }
     });
 
@@ -412,7 +439,7 @@
     FINISH_APRON_X = FINISH_X + 560;
     RACE_TIME_LIMIT_SEC = currentLevel.timeLimit;
     hudTotalDistanceEl.textContent = `/ ${RACE_DISTANCE_M} m`;
-    pauseLevelBadgeEl.textContent = `LEVEL ${currentLevel.number} • ${currentLevel.name.toUpperCase()}`;
+    pauseLevelBadgeEl.textContent = `LEVEL ${currentLevel.number} • ${currentLevel.difficulty} • ${currentLevel.name.toUpperCase()}`;
     startBtn.querySelector("span").textContent = `START LEVEL ${currentLevel.number}`;
     renderLevelCards();
   }
@@ -1693,9 +1720,9 @@
         } else if (currentLevel.theme === "neon") {
           y = idx === 0 ? 310 : 350;
         } else if (currentLevel.theme === "storm") {
-          y = idx === 0 ? 295 : 365;
+          y = idx === 0 ? 295 : idx === 1 ? 375 : 310;
         } else if (currentLevel.theme === "space") {
-          y = idx === 0 ? 345 : 315;
+          y = idx === 0 ? 335 : idx === 1 ? 285 : 350;
         }
         return {
           x: m * PIXELS_PER_METER,
@@ -3031,7 +3058,7 @@
     cpMissedActive = false;
     for (const cp of checkpoints) {
       if (cp.activated) continue;
-      const hoverY = cp.baseY + Math.sin(cp.pulse) * 9;
+      const hoverY = cp.baseY + Math.sin(cp.pulse) * (currentLevel.cpHoverAmp || 0);
       const gateHalfX = currentLevel.stationaryOnly ? 56 : 46;
       const inGateX = Math.abs(player.x - cp.x) <= gateHalfX;
       const inGateY = Math.abs(player.y - hoverY) <= cp.halfHeight + player.radius * 0.5;
@@ -3060,8 +3087,9 @@
           smoothBonusTotal += smoothBonus;
           addScore(totalCpPoints, true);
 
-          // Countdown time bonus
-          timeLeft += CHECKPOINT_TIME_BONUS_SEC;
+          // Countdown time bonus scaled by level difficulty
+          const cpBonusSec = currentLevel.cpTimeBonus || CHECKPOINT_TIME_BONUS_SEC;
+          timeLeft += cpBonusSec;
           timerBonusFlash = 0.9;
 
           player.boostEnergy = Math.min(100, player.boostEnergy + 12);
@@ -3073,7 +3101,7 @@
             hoverY - cp.halfHeight - 28,
             isFinal
               ? `ALL CP CLEARED! +${totalCpPoints}`
-              : `CP ${cp.number}/${checkpoints.length} +${totalCpPoints} (+${CHECKPOINT_TIME_BONUS_SEC}s)`,
+              : `CP ${cp.number}/${checkpoints.length} +${totalCpPoints} (+${cpBonusSec.toFixed(1)}s)`,
             isFinal ? "#fde047" : "#6ee7b7"
           );
           if (speedBonus > 0) {
@@ -3152,7 +3180,10 @@
       const gap = player.x - r.x;
       const rubberBand = clamp(gap * 0.14, -75, 95);
       const speedTarget =
-        r.baseSpeed + rubberBand + Math.sin(r.aiPhase * 0.7) * 28 + (r.ringSurge > 0 ? 185 : 0);
+        r.baseSpeed * (currentLevel.rivalSpeedMult || 1) +
+        rubberBand +
+        Math.sin(r.aiPhase * 0.7) * 28 +
+        (r.ringSurge > 0 ? 185 : 0);
 
       if (r.ringSurge > 0) r.ringSurge = Math.max(0, r.ringSurge - dt);
 
@@ -3280,9 +3311,10 @@
       if (st.refillAnim > 0) st.refillAnim = Math.max(0, st.refillAnim - dt * 2.2);
     }
 
-    // Floating checkpoint animations
+    // Floating checkpoint animations (faster oscillation on higher levels)
+    const cpOscSpeed = currentLevel.cpHoverSpeed || 0;
     for (const cp of checkpoints) {
-      cp.pulse += dt * 2.6;
+      cp.pulse += dt * (cpOscSpeed > 0 ? cpOscSpeed : 2.2);
       if (cp.activateAnim > 0) cp.activateAnim = Math.max(0, cp.activateAnim - dt * 1.55);
       if (cp.lockAnim > 0) cp.lockAnim = Math.max(0, cp.lockAnim - dt * 2.4);
       if (cp.warnCooldown > 0) cp.warnCooldown = Math.max(0, cp.warnCooldown - dt);
@@ -5052,7 +5084,7 @@
       { x: 0, y: 390 },
       ...checkpoints.map((cp) => ({
         x: cp.x,
-        y: cp.baseY + Math.sin(cp.pulse) * 9,
+        y: cp.baseY + Math.sin(cp.pulse) * (currentLevel.cpHoverAmp || 0),
       })),
       { x: FINISH_X, y: 340 },
     ];
@@ -5412,7 +5444,7 @@
       const sx = cp.x - cameraX;
       if (sx < -140 || sx > view.worldW + 140) continue;
 
-      const hoverY = cp.baseY + Math.sin(cp.pulse) * 9;
+      const hoverY = cp.baseY + Math.sin(cp.pulse) * (currentLevel.cpHoverAmp || 0);
       const topY = hoverY - cp.halfHeight;
       const botY = hoverY + cp.halfHeight;
       const isNext = !cp.activated && cp.index === nextCheckpointIndex;
@@ -5592,7 +5624,7 @@
     if (state !== STATE.PLAYING || nextCheckpointIndex >= checkpoints.length) return;
     const cp = checkpoints[nextCheckpointIndex];
     const sx = cp.x - cameraX;
-    const hoverY = clamp(cp.baseY + Math.sin(cp.pulse) * 9, CEILING_Y + 56, GROUND_Y - 56);
+    const hoverY = clamp(cp.baseY + Math.sin(cp.pulse) * (currentLevel.cpHoverAmp || 0), CEILING_Y + 56, GROUND_Y - 56);
 
     if (sx > view.worldW - 24) {
       // Next checkpoint is ahead off-screen to the right
