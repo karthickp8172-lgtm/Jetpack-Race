@@ -267,6 +267,13 @@
   const finishLevelTextEl = document.getElementById("finishLevelText");
   const unlockBadgeEl = document.getElementById("unlockBadge");
   const newRecordBadgeEl = document.getElementById("newRecordBadge");
+  const startTrophyBadgeEl = document.getElementById("startTrophyBadge");
+  const medalDiscEl = document.getElementById("medalDisc");
+  const medalLabelEl = document.getElementById("medalLabel");
+  const medalCriteriaEl = document.getElementById("medalCriteria");
+  const trophyShowcaseEl = document.getElementById("trophyShowcase");
+  const trophySummaryEl = document.getElementById("trophySummary");
+  const achievementsGridEl = document.getElementById("achievementsGrid");
   const statTimeEl = document.getElementById("statTime");
   const statBestEl = document.getElementById("statBest");
   const statScoreEl = document.getElementById("statScore");
@@ -322,14 +329,22 @@
   const PLAY_SVG =
     '<svg viewBox="0 0 24 24" width="10" height="10" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
 
+  const STAR_SVG =
+    '<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 2l2.9 5.88 6.5.94-4.7 4.58 1.1 6.46L12 16.8l-5.8 3.06 1.1-6.46-4.7-4.58 6.5-.94L12 2z"/></svg>';
+
+  const MEDAL_RANK = { none: 0, bronze: 1, silver: 2, gold: 3 };
+
   function createDefaultProgress() {
     return {
       unlockedCount: 1, // Only Level 1 unlocked initially
+      championshipWon: false,
+      achievements: [],
       levels: LEVELS.map(() => ({
         completed: false,
         bestPct: 0,
         bestScore: 0,
         bestTime: null,
+        bestMedal: "none",
       })),
     };
   }
@@ -343,8 +358,11 @@
       const unlocked = clamp(parseInt(parsed.unlockedCount, 10) || 1, 1, LEVELS.length);
       return {
         unlockedCount: unlocked,
+        championshipWon: Boolean(parsed.championshipWon),
+        achievements: Array.isArray(parsed.achievements) ? parsed.achievements : [],
         levels: LEVELS.map((_, idx) => {
           const item = parsed.levels[idx] || {};
+          const medal = MEDAL_RANK[item.bestMedal] ? item.bestMedal : item.completed ? "bronze" : "none";
           return {
             completed: Boolean(item.completed),
             bestPct: clamp(Number(item.bestPct) || 0, 0, 100),
@@ -352,6 +370,7 @@
             bestTime: Number.isFinite(Number(item.bestTime)) && Number(item.bestTime) > 0
               ? Number(item.bestTime)
               : null,
+            bestMedal: medal,
           };
         }),
       };
@@ -391,13 +410,16 @@
       btn.classList.toggle("locked", !unlocked);
       btn.classList.toggle("completed", completed);
       btn.classList.toggle("active", idx === currentLevelIndex && unlocked);
+      btn.classList.toggle("medal-gold", completed && data.bestMedal === "gold");
+      btn.classList.toggle("medal-silver", completed && data.bestMedal === "silver");
+      btn.classList.toggle("medal-bronze", completed && data.bestMedal === "bronze");
       btn.setAttribute("aria-disabled", String(!unlocked));
       btn.title = unlocked
-        ? `${lvl.name} — ${completed ? "Cleared" : `${Math.round(data.bestPct)}% progress`}`
+        ? `${lvl.name} — ${completed ? `${data.bestMedal.toUpperCase()} medal` : `${Math.round(data.bestPct)}% progress`}`
         : `Complete Level ${lvl.number - 1} to unlock`;
 
       if (iconEl) {
-        iconEl.innerHTML = !unlocked ? LOCK_SVG : completed ? CHECK_SVG : PLAY_SVG;
+        iconEl.innerHTML = !unlocked ? LOCK_SVG : completed ? STAR_SVG : PLAY_SVG;
       }
       if (fillEl) {
         const pct = !unlocked ? 0 : completed ? 100 : clamp(data.bestPct, 0, 99);
@@ -405,11 +427,15 @@
       }
       if (metaEl) {
         if (!unlocked) metaEl.textContent = `LOCKED • ${lvl.difficulty}`;
-        else if (completed) metaEl.textContent = "CLEARED";
+        else if (completed) metaEl.textContent = data.bestMedal !== "none" ? data.bestMedal.toUpperCase() : "CLEARED";
         else if (data.bestPct > 0) metaEl.textContent = `${lvl.difficulty} • ${Math.round(data.bestPct)}%`;
         else metaEl.textContent = lvl.difficulty;
       }
     });
+
+    if (startTrophyBadgeEl) {
+      startTrophyBadgeEl.classList.toggle("hidden", !progress.championshipWon);
+    }
 
     campaignProgressTextEl.textContent = `${clearedCount} / ${LEVELS.length} Levels Cleared`;
     campaignUnlockedTextEl.textContent = `${progress.unlockedCount} / ${LEVELS.length} Unlocked`;
@@ -2173,6 +2199,8 @@
   let smoothStreakSec = 0;
   let smoothTickAccum = 0;
   let lastCheckpointTime = 0;
+  let hitsTaken = 0;
+  let hadMissedCheckpoint = false;
   let cameraX = 0;
   let raceTime = 0;
   let countdownTimer = 0;
@@ -2285,6 +2313,8 @@
     smoothStreakSec = 0;
     smoothTickAccum = 0;
     lastCheckpointTime = 0;
+    hitsTaken = 0;
+    hadMissedCheckpoint = false;
     particles = [];
     confetti = [];
     ripples = [];
@@ -2460,12 +2490,50 @@
         writeStorage(BEST_TIME_KEY, raceTime.toFixed(3));
       }
 
-      // Persist level completion & unlock the next level sequentially
+      // Evaluate Bronze / Silver / Gold medal from time, checkpoints, remaining fuel & collisions
+      const fuelRemainingPct = Math.round(clamp(player.fuel, 0, MAX_FUEL));
+      const fastClear = timeLeft >= 14;
+      const fuelSaved = fuelRemainingPct >= 35;
+      const cleanRun = hitsTaken === 0;
+      const lowHits = hitsTaken <= 1;
+
+      const earnedCriteria =
+        (fastClear ? 1 : 0) + (fuelSaved ? 1 : 0) + (lowHits ? 1 : 0);
+      const medal =
+        cleanRun && timeLeft >= 15 && fuelRemainingPct >= 40
+          ? "gold"
+          : earnedCriteria >= 2
+          ? "silver"
+          : "bronze";
+
+      // Evaluate level achievements earned on this run
+      const runAchievements = [];
+      if (cleanRun) runAchievements.push("Flawless Flight");
+      if (fuelRemainingPct >= 40) runAchievements.push("Fuel Master");
+      if (timeLeft >= 15) runAchievements.push("Speed Demon");
+      if (!hadMissedCheckpoint) runAchievements.push("Checkpoint Ace");
+      if (boostRings.length > 0 && player.ringsCollected >= Math.ceil(boostRings.length * 0.5)) {
+        runAchievements.push("Ring Collector");
+      }
+
+      // Persist level completion, best medal, achievements & unlock next level
       lvlProgress.completed = true;
       lvlProgress.bestPct = 100;
       lvlProgress.bestScore = Math.max(lvlProgress.bestScore, score);
       lvlProgress.bestTime =
         lvlProgress.bestTime === null ? raceTime : Math.min(lvlProgress.bestTime, raceTime);
+      if (MEDAL_RANK[medal] > MEDAL_RANK[lvlProgress.bestMedal || "none"]) {
+        lvlProgress.bestMedal = medal;
+      }
+      for (const a of runAchievements) {
+        if (!progress.achievements.includes(a)) progress.achievements.push(a);
+      }
+
+      const isFinalLevel = currentLevelIndex === LEVELS.length - 1;
+      if (isFinalLevel) {
+        progress.championshipWon = true;
+      }
+
       if (currentLevelIndex + 1 < LEVELS.length && progress.unlockedCount < currentLevelIndex + 2) {
         progress.unlockedCount = currentLevelIndex + 2;
         unlockedNextLevelNum = currentLevelIndex + 2;
@@ -2473,8 +2541,28 @@
       saveProgress();
       renderLevelCards();
 
-      sound.playFinishFanfare(rank === 1);
-      spawnConfetti(player.x + 120, player.y - 40, 85);
+      // Update Medal Showcase
+      medalDiscEl.className = `medal-disc medal-${medal}`;
+      medalLabelEl.textContent = `${medal.toUpperCase()} MEDAL`;
+      medalCriteriaEl.textContent = `${Math.max(0, Math.round(timeLeft))}s left • ${nextCheckpointIndex}/${checkpoints.length} CP • ${fuelRemainingPct}% fuel • ${hitsTaken} hit${hitsTaken === 1 ? "" : "s"}`;
+
+      // Update Achievement Chips
+      achievementsGridEl.innerHTML = runAchievements
+        .map((name) => `<span class="ach-chip">★ ${name}</span>`)
+        .join("");
+      achievementsGridEl.classList.toggle("hidden", runAchievements.length === 0);
+
+      // Show special Championship Trophy after completing Level 5
+      trophyShowcaseEl.classList.toggle("hidden", !isFinalLevel);
+      if (isFinalLevel) {
+        const goldCount = progress.levels.filter((l) => l.bestMedal === "gold").length;
+        const silverCount = progress.levels.filter((l) => l.bestMedal === "silver").length;
+        const bronzeCount = progress.levels.filter((l) => l.bestMedal === "bronze").length;
+        trophySummaryEl.textContent = `All 5 Worlds Cleared • ${goldCount}G / ${silverCount}S / ${bronzeCount}B Medals`;
+      }
+
+      sound.playFinishFanfare(rank === 1 || isFinalLevel);
+      spawnConfetti(player.x + 120, player.y - 40, isFinalLevel ? 140 : 85);
 
       const hasNextLevel = currentLevelIndex < LEVELS.length - 1;
       finishPlaceEl.textContent = `${rank}${ordinal(rank).toUpperCase()} PLACE`;
@@ -3418,6 +3506,7 @@
           if (!cp.missed) {
             cp.missed = true;
             cp.lockAnim = 1;
+            hadMissedCheckpoint = true;
             breakSmoothFlight();
             sound.playCheckpointLocked();
             spawnFloatingText(player.x, player.y - 54, `MISSED CP ${cp.number}!`, "#fca5a5");
@@ -3560,6 +3649,7 @@
       if (hit) {
         ob.hitFlash = 1;
         ob.hitCooldown = 0.65;
+        hitsTaken++;
         player.hp = Math.max(0, player.hp - 1);
         player.invulnTimer = INVULN_DURATION;
         player.damageFlashTimer = 0.36;

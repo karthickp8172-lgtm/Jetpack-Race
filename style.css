@@ -1034,6 +1034,165 @@ body {
   color: #fecaca;
 }
 
+/* ---------- Medals, Achievements & Championship Trophy ---------- */
+.start-trophy-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px 6px;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.28), rgba(245, 158, 11, 0.2));
+  border: 1.5px solid rgba(253, 224, 71, 0.72);
+  color: #fef08a;
+  font-size: 0.66rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.35);
+}
+
+.medal-showcase {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 4px auto 12px;
+  padding: 11px 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.medal-disc {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  animation: medalPop 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes medalPop {
+  0% { transform: scale(0.4) rotate(-25deg); opacity: 0; }
+  70% { transform: scale(1.12) rotate(6deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0); opacity: 1; }
+}
+
+.medal-disc.medal-gold {
+  background: linear-gradient(135deg, #fde047 0%, #f59e0b 55%, #b45309 100%);
+  color: #fffbeb;
+  border: 2.5px solid #fef08a;
+  box-shadow: 0 0 26px rgba(251, 191, 36, 0.65);
+}
+
+.medal-disc.medal-silver {
+  background: linear-gradient(135deg, #f8fafc 0%, #cbd5e1 55%, #64748b 100%);
+  color: #0f172a;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 0 22px rgba(203, 213, 225, 0.55);
+}
+
+.medal-disc.medal-bronze {
+  background: linear-gradient(135deg, #fdba74 0%, #c2410c 60%, #7c2d12 100%);
+  color: #fff7ed;
+  border: 2.5px solid #fed7aa;
+  box-shadow: 0 0 20px rgba(234, 88, 12, 0.5);
+}
+
+.medal-info {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  gap: 2px;
+}
+
+.medal-label {
+  font-size: 1rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #fef08a;
+}
+
+.medal-criteria {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgba(226, 232, 240, 0.82);
+}
+
+.trophy-showcase {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 0 auto 12px;
+  padding: 14px 18px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.25), rgba(168, 85, 247, 0.25), rgba(34, 211, 238, 0.2));
+  border: 2px solid rgba(253, 224, 71, 0.85);
+  box-shadow: 0 0 34px rgba(251, 191, 36, 0.45);
+  animation: trophyGlow 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes trophyGlow {
+  from { box-shadow: 0 0 20px rgba(251, 191, 36, 0.35); }
+  to { box-shadow: 0 0 40px rgba(253, 224, 71, 0.75); }
+}
+
+.trophy-icon {
+  color: #fde047;
+  filter: drop-shadow(0 0 12px rgba(253, 224, 71, 0.8));
+  flex-shrink: 0;
+}
+
+.trophy-text {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  gap: 2px;
+}
+
+.trophy-title {
+  font-size: 1.05rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #fef08a;
+}
+
+.trophy-sub {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #e0f2fe;
+}
+
+.achievements-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(52, 211, 153, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: #a7f3d0;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.level-chip.medal-gold .lvl-status-icon { color: #fde047; }
+.level-chip.medal-silver .lvl-status-icon { color: #e2e8f0; }
+.level-chip.medal-bronze .lvl-status-icon { color: #fdba74; }
+
 .level-chip:hover {
   transform: translateY(-2px);
   background: rgba(255, 255, 255, 0.15);
