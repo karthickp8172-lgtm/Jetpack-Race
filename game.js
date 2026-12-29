@@ -41,7 +41,15 @@
   const FUEL_REGEN_GROUND = 18; // Faster regen when running/resting on the runway
   const LOW_FUEL_THRESHOLD = 25; // Warning threshold (%)
   const FUEL_RESTART_THRESHOLD = 18; // Recovery threshold after hitting 0%
+  const RACE_TIME_LIMIT_SEC = 45; // Countdown race timer (seconds)
+  const CHECKPOINT_TIME_BONUS_SEC = 3.0; // Bonus seconds per cleared checkpoint
+  const CP_BASE_POINTS = 250;
+  const CP_SPEED_TARGET_SEC = 5.6; // Clear CP faster than this for speed bonus
+  const CP_MAX_SPEED_BONUS = 300;
+  const CP_SMOOTH_BASE_BONUS = 120;
+  const RING_BONUS_POINTS = 100;
   const BEST_TIME_KEY = "jetpack_race_best_time_v1";
+  const BEST_SCORE_KEY = "jetpack_race_best_score_v1";
   const MUTE_KEY = "jetpack_race_muted_v1";
 
   const STATE = {
@@ -61,7 +69,11 @@
 
   const hudEl = document.getElementById("hud");
   const hudRankEl = document.getElementById("hudRank");
+  const timerPillEl = document.getElementById("timerPill");
   const hudTimeEl = document.getElementById("hudTime");
+  const scorePillEl = document.getElementById("scorePill");
+  const hudScoreEl = document.getElementById("hudScore");
+  const hudSmoothChipEl = document.getElementById("hudSmoothChip");
   const hudDistanceEl = document.getElementById("hudDistance");
   const hudTotalDistanceEl = document.getElementById("hudTotalDistance");
   const hudSpeedEl = document.getElementById("hudSpeed");
@@ -88,6 +100,7 @@
 
   const startScreenEl = document.getElementById("startScreen");
   const startBestRowEl = document.getElementById("startBestRow");
+  const startBestScoreEl = document.getElementById("startBestScore");
   const startBestTimeEl = document.getElementById("startBestTime");
   const pauseScreenEl = document.getElementById("pauseScreen");
   const finishScreenEl = document.getElementById("finishScreen");
@@ -96,7 +109,12 @@
   const newRecordBadgeEl = document.getElementById("newRecordBadge");
   const statTimeEl = document.getElementById("statTime");
   const statBestEl = document.getElementById("statBest");
+  const statScoreEl = document.getElementById("statScore");
+  const statBestScoreEl = document.getElementById("statBestScore");
+  const statDistanceEl = document.getElementById("statDistance");
   const statSpeedEl = document.getElementById("statSpeed");
+  const statSpeedBonusEl = document.getElementById("statSpeedBonus");
+  const statSmoothBonusEl = document.getElementById("statSmoothBonus");
   const statRingsEl = document.getElementById("statRings");
   const countdownEl = document.getElementById("countdown");
   const hintToastEl = document.getElementById("hintToast");
@@ -883,6 +901,17 @@
   let nextCheckpointIndex = 0;
   let cpFlashTimer = 0;
   let cpMissedActive = false;
+  let timeLeft = RACE_TIME_LIMIT_SEC;
+  let timerBonusFlash = 0;
+  let lastUrgentSecond = -1;
+  let score = 0;
+  let maxDistanceMeters = 0;
+  let scoreBumpTimer = 0;
+  let speedBonusTotal = 0;
+  let smoothBonusTotal = 0;
+  let smoothStreakSec = 0;
+  let smoothTickAccum = 0;
+  let lastCheckpointTime = 0;
   let cameraX = 0;
   let raceTime = 0;
   let countdownTimer = 0;
@@ -896,11 +925,38 @@
     const parsed = raw ? parseFloat(raw) : NaN;
     return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
   })();
+  let bestScore = (() => {
+    const raw = readStorage(BEST_SCORE_KEY);
+    const parsed = raw ? parseInt(raw, 10) : NaN;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  })();
+
+  function getSmoothMultiplier() {
+    if (smoothStreakSec < 2) return 1;
+    const steps = Math.min(4, Math.floor((smoothStreakSec - 1) / 2));
+    return 1 + steps * 0.25;
+  }
+
+  function addScore(points, bump = true) {
+    if (points <= 0) return;
+    score += Math.round(points);
+    if (bump) scoreBumpTimer = 0.28;
+  }
+
+  function breakSmoothFlight() {
+    if (smoothStreakSec >= 2) {
+      smoothStreakSec = 0;
+      smoothTickAccum = 0;
+    } else {
+      smoothStreakSec = 0;
+    }
+  }
 
   function refreshStartBest() {
-    if (bestTime !== null) {
+    if (bestTime !== null || bestScore > 0) {
       startBestRowEl.classList.remove("hidden");
-      startBestTimeEl.textContent = formatTime(bestTime);
+      startBestScoreEl.textContent = bestScore.toLocaleString();
+      startBestTimeEl.textContent = bestTime !== null ? formatTime(bestTime) : "--:--.-";
     } else {
       startBestRowEl.classList.add("hidden");
     }
@@ -941,6 +997,17 @@
     nextCheckpointIndex = 0;
     cpFlashTimer = 0;
     cpMissedActive = false;
+    timeLeft = RACE_TIME_LIMIT_SEC;
+    timerBonusFlash = 0;
+    lastUrgentSecond = -1;
+    score = 0;
+    maxDistanceMeters = 0;
+    scoreBumpTimer = 0;
+    speedBonusTotal = 0;
+    smoothBonusTotal = 0;
+    smoothStreakSec = 0;
+    smoothTickAccum = 0;
+    lastCheckpointTime = 0;
     particles = [];
     confetti = [];
     ripples = [];
@@ -987,6 +1054,9 @@
     fuelWarningEl.classList.add("hidden");
     cpBannerEl.classList.add("hidden");
     fuelVignetteEl.classList.remove("low", "empty");
+    timerPillEl.classList.remove("bonus", "warn", "critical");
+    scorePillEl.classList.remove("bump");
+    hudSmoothChipEl.classList.add("hidden");
     setOverlayVisibility();
   }
 
@@ -1028,30 +1098,58 @@
     countdownEl.style.animation = "";
   }
 
-  function finishRace() {
+  function finishRace(timedOut = false) {
     state = STATE.FINISHED;
     player.finishTime = raceTime;
     sound.setJetIntensity(0, false);
     clearInputs();
 
     const rank = getPlayerRank();
-    const isNewBest = bestTime === null || raceTime < bestTime;
-    if (isNewBest) {
-      bestTime = raceTime;
-      writeStorage(BEST_TIME_KEY, raceTime.toFixed(3));
+    let isNewBestTime = false;
+
+    if (!timedOut) {
+      const timeBonus = Math.round(Math.max(0, timeLeft) * 25);
+      const placeBonus = rank === 1 ? 500 : rank === 2 ? 250 : 100;
+      addScore(timeBonus + placeBonus, false);
+
+      isNewBestTime = bestTime === null || raceTime < bestTime;
+      if (isNewBestTime) {
+        bestTime = raceTime;
+        writeStorage(BEST_TIME_KEY, raceTime.toFixed(3));
+      }
+      sound.playFinishFanfare(rank === 1);
+      spawnConfetti(player.x + 120, player.y - 40, 85);
+      finishPlaceEl.textContent = `${rank}${ordinal(rank).toUpperCase()} PLACE`;
+      finishTitleEl.textContent = rank === 1 ? "VICTORY!" : "FINISH!";
+    } else {
+      sound.playFuelEmpty();
+      finishPlaceEl.textContent = "COUNTDOWN ENDED";
+      finishTitleEl.textContent = "TIME'S UP!";
     }
 
-    sound.playFinishFanfare(rank === 1);
-    spawnConfetti(player.x + 120, player.y - 40, 85);
+    const isNewBestScore = score > bestScore;
+    if (isNewBestScore) {
+      bestScore = score;
+      writeStorage(BEST_SCORE_KEY, String(bestScore));
+    }
 
-    finishPlaceEl.textContent = `${rank}${ordinal(rank).toUpperCase()} PLACE`;
-    finishTitleEl.textContent = rank === 1 ? "VICTORY!" : "FINISH!";
-    newRecordBadgeEl.classList.toggle("hidden", !isNewBest);
-    statTimeEl.textContent = formatTime(raceTime);
-    statBestEl.textContent = formatTime(bestTime);
+    const distM = clamp(Math.round(player.x / PIXELS_PER_METER), 0, RACE_DISTANCE_M);
+    newRecordBadgeEl.textContent = isNewBestScore
+      ? "NEW HIGH SCORE"
+      : "NEW BEST TIME";
+    newRecordBadgeEl.classList.toggle("hidden", !isNewBestScore && !isNewBestTime);
+
+    statScoreEl.textContent = score.toLocaleString();
+    statBestScoreEl.textContent = bestScore.toLocaleString();
+    statTimeEl.textContent = timedOut ? "00:00.0" : formatTime(raceTime);
+    statBestEl.textContent = bestTime !== null ? formatTime(bestTime) : "--:--.-";
+    statDistanceEl.textContent = `${distM} m`;
     statSpeedEl.textContent = `${Math.round(player.maxSpeed * 0.145)} km/h`;
+    statSpeedBonusEl.textContent = `+${speedBonusTotal.toLocaleString()}`;
+    statSmoothBonusEl.textContent = `+${smoothBonusTotal.toLocaleString()}`;
     statRingsEl.textContent = `${player.ringsCollected} / ${boostRings.length}`;
     statCheckpointsEl.textContent = `${nextCheckpointIndex} / ${checkpoints.length}`;
+    restartBtn.querySelector("span").textContent = timedOut ? "TRY AGAIN" : "RACE AGAIN";
 
     hintToastEl.classList.add("hidden");
     fuelWarningEl.classList.add("hidden");
@@ -1461,6 +1559,7 @@
         if (racer.isPlayer) {
           sound.playThud(impactVy / 600);
           screenShake = Math.max(screenShake, Math.min(5.5, impactVy / 145));
+          if (impactVy > 360) breakSmoothFlight();
         }
         spawnGroundDust(racer.x, GROUND_Y, Math.min(12, Math.round(impactVy / 65) + 4), false);
       }
@@ -1486,7 +1585,10 @@
       if (racer.vy < -95 && emitFx) {
         triggerSquash(racer, 1.13);
         spawnCeilingRipple(racer.x);
-        if (racer.isPlayer) sound.playThud(0.35);
+        if (racer.isPlayer) {
+          sound.playThud(0.35);
+          breakSmoothFlight();
+        }
       }
       racer.y = roofY;
       racer.vy = Math.max(45, Math.abs(racer.vy) * CEILING_RESTITUTION);
@@ -1617,6 +1719,7 @@
         player.fuelEmpty = true;
         player.thrusting = false;
         player.boosting = false;
+        breakSmoothFlight();
         screenShake = Math.max(screenShake, 4.2);
         sound.playFuelEmpty();
         spawnSputterSmoke(player);
@@ -1722,6 +1825,42 @@
       sound.setJetIntensity(0.04, false);
     }
 
+    // Distance travelled scoring (+1 pt per new forward meter)
+    const curMeters = Math.max(0, Math.floor(player.x / PIXELS_PER_METER));
+    if (curMeters > maxDistanceMeters) {
+      addScore(curMeters - maxDistanceMeters, false);
+      maxDistanceMeters = curMeters;
+    }
+
+    // Smooth flight streak & continuous bonus points
+    const isFlyingSmooth =
+      !player.grounded &&
+      !player.fuelEmpty &&
+      !cpMissedActive &&
+      player.y > CEILING_Y + player.radius + 20 &&
+      player.y < GROUND_Y - player.radius - 12 &&
+      Math.abs(player.vy) < 470 &&
+      player.vx > 320;
+    if (isFlyingSmooth) {
+      smoothStreakSec += dt;
+      if (smoothStreakSec >= 1.5) {
+        const mult = getSmoothMultiplier();
+        smoothTickAccum += 20 * mult * dt;
+        if (smoothTickAccum >= 5) {
+          const chunk = Math.floor(smoothTickAccum);
+          smoothTickAccum -= chunk;
+          smoothBonusTotal += chunk;
+          addScore(chunk, false);
+        }
+      }
+    } else if (player.grounded && smoothStreakSec > 0) {
+      // Gentle decay while running rather than instant harsh zero unless hard slam
+      smoothStreakSec = Math.max(0, smoothStreakSec - dt * 0.65);
+    }
+
+    if (scoreBumpTimer > 0) scoreBumpTimer = Math.max(0, scoreBumpTimer - dt);
+    if (timerBonusFlash > 0) timerBonusFlash = Math.max(0, timerBonusFlash - dt);
+
     // Collect boost rings
     for (const ring of boostRings) {
       if (ring.collectedByPlayer) continue;
@@ -1734,9 +1873,11 @@
         player.ringsCollected++;
         player.boostEnergy = Math.min(100, player.boostEnergy + 26);
         player.ringSurge = 0.72;
+        addScore(RING_BONUS_POINTS, true);
         screenShake = Math.max(screenShake, 3.2);
         sound.playRingChime();
         spawnRingBurst(ring.x, ring.y);
+        spawnFloatingText(ring.x, ring.y - 44, `+${RING_BONUS_POINTS} RING`, "#7dd3fc");
       }
     }
 
@@ -1757,20 +1898,49 @@
           nextCheckpointIndex++;
           cpFlashTimer = 0.75;
           const isFinal = nextCheckpointIndex === checkpoints.length;
+
+          // Quick checkpoint speed bonus
+          const splitSec = raceTime - lastCheckpointTime;
+          lastCheckpointTime = raceTime;
+          const speedRatio = clamp((CP_SPEED_TARGET_SEC - splitSec) / 3.0, 0, 1);
+          const speedBonus = Math.round(speedRatio * CP_MAX_SPEED_BONUS);
+
+          // Smooth flight checkpoint bonus
+          const mult = getSmoothMultiplier();
+          const smoothBonus = smoothStreakSec >= 2.0 ? Math.round(CP_SMOOTH_BASE_BONUS * mult) : 0;
+
+          const totalCpPoints = CP_BASE_POINTS + speedBonus + smoothBonus;
+          speedBonusTotal += speedBonus;
+          smoothBonusTotal += smoothBonus;
+          addScore(totalCpPoints, true);
+
+          // Countdown time bonus
+          timeLeft += CHECKPOINT_TIME_BONUS_SEC;
+          timerBonusFlash = 0.9;
+
           player.boostEnergy = Math.min(100, player.boostEnergy + 12);
           screenShake = Math.max(screenShake, isFinal ? 4.2 : 2.6);
           sound.playCheckpointPass(isFinal);
           spawnCheckpointBurst(cp.x, hoverY, isFinal);
           spawnFloatingText(
             cp.x,
-            hoverY - cp.halfHeight - 24,
-            isFinal ? "ALL CHECKPOINTS CLEARED!" : `CHECKPOINT ${cp.number}/${checkpoints.length}!`,
+            hoverY - cp.halfHeight - 28,
+            isFinal
+              ? `ALL CP CLEARED! +${totalCpPoints}`
+              : `CP ${cp.number}/${checkpoints.length} +${totalCpPoints} (+${CHECKPOINT_TIME_BONUS_SEC}s)`,
             isFinal ? "#fde047" : "#6ee7b7"
           );
+          if (speedBonus > 0) {
+            spawnFloatingText(cp.x, hoverY - cp.halfHeight - 54, `SPEED BONUS +${speedBonus}`, "#7dd3fc");
+          }
+          if (smoothBonus > 0) {
+            spawnFloatingText(cp.x, hoverY - cp.halfHeight - (speedBonus > 0 ? 78 : 54), `SMOOTH ×${mult.toFixed(2).replace(/\.00$/, "")} +${smoothBonus}`, "#fde047");
+          }
         } else if (player.x > cp.x + 56) {
           if (!cp.missed) {
             cp.missed = true;
             cp.lockAnim = 1;
+            breakSmoothFlight();
             sound.playCheckpointLocked();
             spawnFloatingText(player.x, player.y - 54, `MISSED CP ${cp.number}!`, "#fca5a5");
           }
@@ -2079,7 +2249,26 @@
 
     if (state === STATE.PLAYING) {
       raceTime += dt;
+      timeLeft = Math.max(0, timeLeft - dt);
+
+      // Final 5-second countdown urgency ticks
+      if (timeLeft <= 5 && timeLeft > 0) {
+        const secCeil = Math.ceil(timeLeft);
+        if (secCeil !== lastUrgentSecond) {
+          lastUrgentSecond = secCeil;
+          sound.playBeep(secCeil <= 2 ? 780 : 580, 0.08, 0.06, "triangle");
+        }
+      } else if (timeLeft > 5) {
+        lastUrgentSecond = -1;
+      }
+
+      if (timeLeft <= 0) {
+        finishRace(true);
+        return;
+      }
+
       updatePlayer(dt);
+      if (state !== STATE.PLAYING) return;
       updateRivals(dt);
 
       const leadOffset = cpMissedActive
@@ -2140,7 +2329,22 @@
   function updateHUD() {
     const rank = getPlayerRank();
     hudRankEl.innerHTML = `${rank}<small>${ordinal(rank)}</small>`;
-    hudTimeEl.textContent = formatTime(raceTime);
+
+    // Countdown race timer with urgency states
+    hudTimeEl.textContent = formatTime(timeLeft);
+    timerPillEl.classList.toggle("bonus", timerBonusFlash > 0);
+    timerPillEl.classList.toggle("critical", timerBonusFlash <= 0 && timeLeft <= 10);
+    timerPillEl.classList.toggle("warn", timerBonusFlash <= 0 && timeLeft > 10 && timeLeft <= 20);
+
+    // Live racing score & smooth flight badge
+    hudScoreEl.textContent = score.toLocaleString();
+    scorePillEl.classList.toggle("bump", scoreBumpTimer > 0);
+    const showSmooth = state === STATE.PLAYING && smoothStreakSec >= 2.0;
+    hudSmoothChipEl.classList.toggle("hidden", !showSmooth);
+    if (showSmooth) {
+      const m = getSmoothMultiplier();
+      hudSmoothChipEl.textContent = `SMOOTH ×${m.toFixed(2).replace(/\.00$/, "")}`;
+    }
 
     const meters = clamp(Math.round(player.x / PIXELS_PER_METER), 0, RACE_DISTANCE_M);
     hudDistanceEl.textContent = `${meters} m`;

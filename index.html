@@ -18,20 +18,21 @@
           <span class="label">POS</span>
           <span class="value" id="hudRank">1<small>st</small></span>
         </div>
-        <div class="hud-pill timer-pill" title="Elapsed race time">
+        <div class="hud-pill timer-pill" id="timerPill" title="Time remaining">
           <span class="label">TIME</span>
-          <span class="value mono" id="hudTime">00:00.0</span>
+          <span class="value mono" id="hudTime">00:55.0</span>
         </div>
-        <div class="hud-pill cp-pill" id="cpPill" title="Checkpoints cleared in order">
-          <span class="label">CP</span>
-          <span class="value mono" id="hudCheckpoints">0/8</span>
+        <div class="hud-pill score-pill" id="scorePill" title="Racing score">
+          <span class="label">SCORE</span>
+          <span class="value mono" id="hudScore">0</span>
         </div>
       </div>
 
       <div class="hud-center">
         <div class="track-progress" aria-label="Race progress">
           <div class="track-meta">
-            <span id="hudDistance">0 m</span>
+            <span><strong class="dist-label">DIST</strong> <span id="hudDistance">0 m</span></span>
+            <span class="smooth-chip hidden" id="hudSmoothChip">SMOOTH ×1.0</span>
             <span class="track-total" id="hudTotalDistance">/ 1200 m</span>
           </div>
           <div class="track-bar">
@@ -46,6 +47,10 @@
       </div>
 
       <div class="hud-right">
+        <div class="hud-pill cp-pill" id="cpPill" title="Checkpoints cleared in order">
+          <span class="label">CP</span>
+          <span class="value mono" id="hudCheckpoints">0/8</span>
+        </div>
         <div class="hud-pill speed-pill" title="Current speed">
           <span class="label">SPD</span>
           <span class="value mono" id="hudSpeed">0</span>
@@ -145,6 +150,8 @@
         </div>
 
         <div class="best-row hidden" id="startBestRow">
+          Best Score: <strong class="mono" id="startBestScore">0</strong>
+          <span class="best-sep">•</span>
           Best Time: <strong class="mono" id="startBestTime">--:--.-</strong>
         </div>
       </div>
@@ -170,26 +177,42 @@
         <div class="new-record hidden" id="newRecordBadge">NEW BEST TIME</div>
 
         <div class="stats-grid">
+          <div class="stat-card stat-card-accent">
+            <span class="stat-label">Score</span>
+            <span class="stat-value mono" id="statScore">0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Best Score</span>
+            <span class="stat-value mono" id="statBestScore">0</span>
+          </div>
           <div class="stat-card">
             <span class="stat-label">Time</span>
             <span class="stat-value mono" id="statTime">00:00.0</span>
           </div>
           <div class="stat-card">
-            <span class="stat-label">Best</span>
-            <span class="stat-value mono" id="statBest">--:--.-</span>
+            <span class="stat-label">Distance</span>
+            <span class="stat-value mono" id="statDistance">0 m</span>
           </div>
           <div class="stat-card">
-            <span class="stat-label">Top Speed</span>
-            <span class="stat-value mono" id="statSpeed">0 km/h</span>
+            <span class="stat-label">Checkpoints</span>
+            <span class="stat-value mono" id="statCheckpoints">0 / 8</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Speed Bonus</span>
+            <span class="stat-value mono" id="statSpeedBonus">+0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Smooth Bonus</span>
+            <span class="stat-value mono" id="statSmoothBonus">+0</span>
           </div>
           <div class="stat-card">
             <span class="stat-label">Rings</span>
             <span class="stat-value mono" id="statRings">0 / 0</span>
           </div>
-          <div class="stat-card stat-card-wide">
-            <span class="stat-label">Checkpoints Cleared</span>
-            <span class="stat-value mono" id="statCheckpoints">0 / 8</span>
-          </div>
+        </div>
+        <div class="hidden" aria-hidden="true">
+          <span id="statBest">--:--.-</span>
+          <span id="statSpeed">0 km/h</span>
         </div>
 
         <div class="actions stack-sm">
