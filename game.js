@@ -538,6 +538,8 @@
     return rings;
   }
 
+  const MAX_PARTICLES = 260;
+
   // ---------------------------------------------------------------------------
   // Racer Factory & Entities
   // ---------------------------------------------------------------------------
@@ -550,8 +552,11 @@
       y: GROUND_Y - 26,
       vx: 0,
       vy: 0,
+      prevVx: 0,
+      ax: 0,
       radius: 26,
-      tilt: 0,
+      tilt: 0.04,
+      tiltVel: 0,
       grounded: true,
       thrusting: false,
       boosting: false,
@@ -563,6 +568,24 @@
       finishTime: null,
       maxSpeed: 0,
       ringsCollected: 0,
+      // Smoothly blended animation state
+      animState: "idle",
+      animClock: Math.random() * 10,
+      wIdle: 1,
+      wRun: 0,
+      wFlying: 0,
+      wAccel: 0,
+      wFalling: 0,
+      // Dynamic squash & stretch spring
+      scaleX: 1,
+      scaleY: 1,
+      scaleVel: 0,
+      // Smooth thruster ramp (0 = idle pilot, 1 = normal thrust, 1.55 = turbo)
+      flamePower: 0,
+      smokeAccum: 0,
+      flameAccum: 0,
+      // Current gimbal nozzle angle & winglet flare
+      nozzleAngle: 0,
       // AI parameters
       baseSpeed: config.baseSpeed || BASE_CRUISE_VX,
       aiWaveFreq: config.aiWaveFreq || 1.1,
@@ -571,18 +594,23 @@
       aiPhase: config.aiPhase || 0,
       // Livery colors
       colors: config.colors,
-      scarfTrail: Array.from({ length: 7 }, () => ({ x: config.startX, y: GROUND_Y - 40 })),
+      scarfTrail: Array.from({ length: 10 }, () => ({ x: config.startX, y: GROUND_Y - 40 })),
     };
   }
 
   const PLAYER_COLORS = {
     suit: "#ff6b2b",
-    suitDark: "#c2410c",
+    suitLight: "#ff9a5a",
+    suitDark: "#b9380c",
     accent: "#f8fafc",
     helmet: "#0f2744",
+    helmetLight: "#274c77",
     visor: "#38bdf8",
-    pack: "#cbd5e1",
+    visorDeep: "#0369a1",
+    pack: "#dbe4ee",
+    packDark: "#64748b",
     scarf: "#fde047",
+    scarfEdge: "#f59e0b",
   };
 
   const RIVAL_CONFIGS = [
@@ -596,12 +624,17 @@
       aiPhase: 0.7,
       colors: {
         suit: "#8b5cf6",
+        suitLight: "#b497fc",
         suitDark: "#5b21b6",
         accent: "#f5f3ff",
         helmet: "#1e1b4b",
+        helmetLight: "#4338ca",
         visor: "#f472b6",
-        pack: "#ddd6fe",
+        visorDeep: "#9d174d",
+        pack: "#e2ddf8",
+        packDark: "#6b6199",
         scarf: "#f472b6",
+        scarfEdge: "#be185d",
       },
     },
     {
@@ -614,12 +647,17 @@
       aiPhase: 2.3,
       colors: {
         suit: "#10b981",
+        suitLight: "#5eead4",
         suitDark: "#047857",
         accent: "#ecfdf5",
         helmet: "#064e3b",
+        helmetLight: "#0f766e",
         visor: "#fde047",
-        pack: "#d1fae5",
+        visorDeep: "#ca8a04",
+        pack: "#d7f5ea",
+        packDark: "#4e7c6d",
         scarf: "#22d3ee",
+        scarfEdge: "#0284c7",
       },
     },
   ];
@@ -806,84 +844,142 @@
   // ---------------------------------------------------------------------------
   // Particle & FX Spawners
   // ---------------------------------------------------------------------------
-  function spawnExhaust(racer, isTurbo) {
+  function pushParticle(p) {
+    if (particles.length >= MAX_PARTICLES) {
+      particles.shift();
+    }
+    particles.push(p);
+  }
+
+  function getNozzleWorldPositions(racer) {
     const cos = Math.cos(racer.tilt);
     const sin = Math.sin(racer.tilt);
-    // Nozzle position behind racer's pack
-    const localX = -22;
-    const localY = 18;
-    const nx = racer.x + localX * cos - localY * sin;
-    const ny = racer.y + localX * sin + localY * cos;
+    // Two side-by-side nozzles tucked neatly behind the jetpack chassis
+    const locals = [
+      { x: -24, y: 17 },
+      { x: -16, y: 20 },
+    ];
+    return locals.map((l) => ({
+      x: racer.x + l.x * cos - l.y * sin,
+      y: racer.y + l.x * sin + l.y * cos,
+    }));
+  }
 
-    const count = isTurbo ? 3 : 2;
-    for (let i = 0; i < count; i++) {
-      const spread = (Math.random() - 0.5) * 95;
-      const ejectSpeed = isTurbo ? 360 + Math.random() * 180 : 210 + Math.random() * 120;
-      const coreColor = isTurbo
-        ? Math.random() > 0.35
-          ? "#38bdf8"
-          : "#ffffff"
-        : Math.random() > 0.45
-        ? "#fef08a"
-        : "#fb923c";
+  function spawnExhaust(racer, dt, power) {
+    if (power <= 0.08) return;
+    const isTurbo = power > 1.15;
+    const nozzles = getNozzleWorldPositions(racer);
+    const exhaustAngle = racer.tilt + Math.PI * 0.5 + racer.nozzleAngle;
+    const dirX = Math.cos(exhaustAngle);
+    const dirY = Math.sin(exhaustAngle);
 
-      particles.push({
-        x: nx + (Math.random() - 0.5) * 8,
-        y: ny + (Math.random() - 0.5) * 6,
-        vx: racer.vx * 0.25 + Math.sin(racer.tilt) * -ejectSpeed + spread * 0.4 - (isTurbo ? 240 : 90),
-        vy: Math.cos(racer.tilt) * ejectSpeed + spread,
-        size: isTurbo ? 8 + Math.random() * 7 : 6 + Math.random() * 5,
+    // Rate-controlled flame sparks for buttery frame-rate independence
+    racer.flameAccum += dt * (isTurbo ? 78 : 48) * Math.min(power, 1.5);
+    while (racer.flameAccum >= 1) {
+      racer.flameAccum -= 1;
+      const n = nozzles[Math.random() > 0.45 ? 0 : 1];
+      const spread = (Math.random() - 0.5) * 0.42;
+      const eject = (isTurbo ? 340 : 210) * (0.85 + Math.random() * 0.42) * Math.min(1.4, power);
+      const ang = exhaustAngle + spread;
+
+      pushParticle({
+        x: n.x + (Math.random() - 0.5) * 5,
+        y: n.y + (Math.random() - 0.5) * 4,
+        vx: racer.vx * 0.22 + Math.cos(ang) * eject,
+        vy: racer.vy * 0.1 + Math.sin(ang) * eject,
+        size: isTurbo ? 7.5 + Math.random() * 5.5 : 5.5 + Math.random() * 4.5,
         life: 0,
-        maxLife: isTurbo ? 0.24 + Math.random() * 0.14 : 0.2 + Math.random() * 0.14,
-        color: coreColor,
+        maxLife: isTurbo ? 0.22 + Math.random() * 0.14 : 0.18 + Math.random() * 0.13,
+        color: isTurbo ? "#38bdf8" : "#fb923c",
+        isTurbo,
         type: "flame",
       });
+
+      // Occasional high-velocity incandescent ember streak
+      if (Math.random() < (isTurbo ? 0.45 : 0.24)) {
+        const sparkAng = exhaustAngle + (Math.random() - 0.5) * 0.55;
+        const sparkSpd = eject * (1.25 + Math.random() * 0.35);
+        pushParticle({
+          x: n.x,
+          y: n.y,
+          vx: racer.vx * 0.2 + Math.cos(sparkAng) * sparkSpd,
+          vy: Math.sin(sparkAng) * sparkSpd,
+          size: isTurbo ? 2.8 : 2.2,
+          life: 0,
+          maxLife: 0.2 + Math.random() * 0.14,
+          color: isTurbo ? "#e0f2fe" : "#fef08a",
+          type: "spark",
+        });
+      }
     }
 
-    // Occasional soft smoke puff
-    if (Math.random() < (isTurbo ? 0.6 : 0.38)) {
-      particles.push({
-        x: nx - 4,
-        y: ny + 6,
-        vx: racer.vx * 0.12 - 90 + (Math.random() - 0.5) * 60,
-        vy: 50 + Math.random() * 65,
-        size: 7 + Math.random() * 6,
+    // Soft billowing smoke puffs
+    racer.smokeAccum += dt * (isTurbo ? 34 : 20) * Math.min(power, 1.45);
+    while (racer.smokeAccum >= 1) {
+      racer.smokeAccum -= 1;
+      const n = nozzles[Math.random() > 0.5 ? 0 : 1];
+      pushParticle({
+        x: n.x + dirX * 14 + (Math.random() - 0.5) * 8,
+        y: n.y + dirY * 14 + (Math.random() - 0.5) * 6,
+        vx: racer.vx * 0.1 + dirX * 95 + (Math.random() - 0.5) * 55,
+        vy: dirY * 70 + (Math.random() - 0.5) * 40,
+        size: isTurbo ? 9 + Math.random() * 6 : 7.5 + Math.random() * 5.5,
         life: 0,
-        maxLife: 0.42 + Math.random() * 0.22,
-        color: isTurbo ? "#bae6fd" : "#e2e8f0",
+        maxLife: isTurbo ? 0.52 + Math.random() * 0.28 : 0.48 + Math.random() * 0.26,
+        color: isTurbo ? "#dff4ff" : "#f1f5f9",
+        shadeColor: isTurbo ? "#93c5fd" : "#94a3b8",
         type: "smoke",
       });
     }
   }
 
+  function spawnIdleSmokeWisp(racer) {
+    if (Math.random() > 0.12) return;
+    const nozzles = getNozzleWorldPositions(racer);
+    const n = nozzles[Math.random() > 0.5 ? 0 : 1];
+    pushParticle({
+      x: n.x + (Math.random() - 0.5) * 4,
+      y: n.y + 4,
+      vx: racer.vx * 0.08 + (Math.random() - 0.5) * 28,
+      vy: 18 + Math.random() * 24,
+      size: 5 + Math.random() * 3.5,
+      life: 0,
+      maxLife: 0.42 + Math.random() * 0.2,
+      color: "#e2e8f0",
+      shadeColor: "#94a3b8",
+      type: "smoke",
+    });
+  }
+
   function spawnGroundDust(x, y, count = 4, sparkBoost = false) {
     for (let i = 0; i < count; i++) {
-      particles.push({
-        x: x + (Math.random() - 0.5) * 20,
+      pushParticle({
+        x: x + (Math.random() - 0.5) * 24,
         y: y - 2,
-        vx: -80 - Math.random() * 190,
-        vy: -30 - Math.random() * 130,
-        size: sparkBoost ? 3.5 + Math.random() * 2.5 : 4 + Math.random() * 5,
+        vx: -90 - Math.random() * 190 + (sparkBoost ? 0 : (Math.random() - 0.5) * 120),
+        vy: -25 - Math.random() * 115,
+        size: sparkBoost ? 3 + Math.random() * 2 : 5 + Math.random() * 5,
         life: 0,
-        maxLife: sparkBoost ? 0.22 + Math.random() * 0.1 : 0.32 + Math.random() * 0.18,
+        maxLife: sparkBoost ? 0.2 + Math.random() * 0.1 : 0.36 + Math.random() * 0.2,
         color: sparkBoost ? "#22d3ee" : "#f1d6a7",
+        shadeColor: "#c9a67a",
         type: sparkBoost ? "spark" : "smoke",
       });
     }
   }
 
   function spawnRingBurst(x, y) {
-    for (let i = 0; i < 18; i++) {
-      const ang = (Math.PI * 2 * i) / 18 + Math.random() * 0.2;
-      const spd = 120 + Math.random() * 200;
-      particles.push({
+    for (let i = 0; i < 20; i++) {
+      const ang = (Math.PI * 2 * i) / 20 + Math.random() * 0.2;
+      const spd = 140 + Math.random() * 210;
+      pushParticle({
         x,
         y,
-        vx: Math.cos(ang) * spd + player.vx * 0.35,
+        vx: Math.cos(ang) * spd + player.vx * 0.32,
         vy: Math.sin(ang) * spd,
-        size: 4 + Math.random() * 4,
+        size: 3.5 + Math.random() * 3,
         life: 0,
-        maxLife: 0.38 + Math.random() * 0.2,
+        maxLife: 0.36 + Math.random() * 0.2,
         color: i % 2 === 0 ? "#22d3ee" : "#fde047",
         type: "spark",
       });
@@ -930,37 +1026,139 @@
     for (const r of all) {
       const cos = Math.cos(r.tilt);
       const sin = Math.sin(r.tilt);
-      const anchorX = r.x + -4 * cos - -15 * sin;
-      const anchorY = r.y + -4 * sin + -15 * cos;
+      const anchorX = r.x + -6 * cos - -15 * sin;
+      const anchorY = r.y + -6 * sin + -15 * cos;
 
       r.scarfTrail[0].x = anchorX;
       r.scarfTrail[0].y = anchorY;
+
+      // Scarf lifts up when falling, whips straight back when accelerating
+      const segLen = lerp(6.8, 9.6, clamp(r.vx / 1100, 0, 1));
+      const verticalLift = clamp(-r.vy * 0.011, -5.2, 4.8);
 
       for (let i = 1; i < r.scarfTrail.length; i++) {
         const prev = r.scarfTrail[i - 1];
         const curr = r.scarfTrail[i];
         if (snap) {
-          curr.x = prev.x - 7;
+          curr.x = prev.x - segLen;
           curr.y = prev.y;
         } else {
-          const flutter = Math.sin(r.scarfPhase + i * 1.1) * (r.boosting ? 5.5 : 3.2);
-          curr.x = lerp(curr.x, prev.x - 7.5, 0.55);
-          curr.y = lerp(curr.y, prev.y + flutter * 0.45, 0.48);
+          const amp = 1.4 + i * (r.wAccel > 0.3 ? 1.15 : 0.65);
+          const flutter = Math.sin(r.scarfPhase + i * 0.92) * amp;
+          curr.x = lerp(curr.x, prev.x - segLen, 0.6);
+          curr.y = lerp(curr.y, prev.y + verticalLift + flutter * 0.42, 0.5);
         }
       }
     }
   }
 
+  function updateRacerAnimation(racer, dt, modeOverride = null) {
+    racer.animClock += dt;
+
+    // Smooth horizontal acceleration calculation
+    const rawAx = dt > 0.0005 ? (racer.vx - racer.prevVx) / dt : 0;
+    racer.ax = lerp(racer.ax, clamp(rawAx, -1600, 1800), 1 - Math.exp(-8 * dt));
+    racer.prevVx = racer.vx;
+
+    // Determine primary animation state
+    let targetState = modeOverride;
+    if (!targetState) {
+      const isAccelerating =
+        racer.boosting ||
+        racer.ringSurge > 0.08 ||
+        (racer.isPlayer && input.right && racer.vx > 520) ||
+        racer.ax > 260;
+
+      if (isAccelerating && (racer.thrusting || racer.boosting || racer.ringSurge > 0 || !racer.grounded)) {
+        targetState = "accelerating";
+      } else if (racer.grounded && racer.vx < 95) {
+        targetState = "idle";
+      } else if (racer.grounded) {
+        targetState = "run";
+      } else if (racer.vy > 95 && !racer.thrusting) {
+        targetState = "falling";
+      } else {
+        targetState = "flying";
+      }
+    }
+
+    racer.animState = targetState;
+
+    // Smooth exponential cross-fade of state blend weights
+    const blendRate = 1 - Math.exp(-9.5 * dt);
+    racer.wIdle = lerp(racer.wIdle, targetState === "idle" ? 1 : 0, blendRate);
+    racer.wRun = lerp(racer.wRun, targetState === "run" ? 1 : 0, blendRate);
+    racer.wFlying = lerp(racer.wFlying, targetState === "flying" ? 1 : 0, blendRate);
+    racer.wAccel = lerp(racer.wAccel, targetState === "accelerating" ? 1 : 0, blendRate);
+    racer.wFalling = lerp(racer.wFalling, targetState === "falling" ? 1 : 0, blendRate);
+
+    // Smooth thruster flame power ramp
+    let targetPower = 0;
+    if (racer.boosting || racer.ringSurge > 0.08) {
+      targetPower = 1.55;
+    } else if (racer.thrusting) {
+      targetPower = 1.0 + clamp(racer.ax / 1200, 0, 0.35);
+    } else if (targetState === "idle") {
+      targetPower = 0.05;
+    }
+    racer.flamePower = lerp(racer.flamePower, targetPower, 1 - Math.exp(-12 * dt));
+
+    // Dynamic character rotation driven by movement, acceleration & state
+    const vyPitch = clamp(racer.vy * 0.00046, -0.32, 0.24);
+    const axPitch = clamp(racer.ax * 0.00018, -0.14, 0.22);
+    const idleBreathPitch = Math.sin(racer.animClock * 2.4) * 0.025;
+
+    const targetTilt =
+      racer.wIdle * (0.04 + idleBreathPitch) +
+      racer.wRun * (0.24 + Math.sin(racer.stridePhase * 2) * 0.045) +
+      racer.wFlying * (0.22 + vyPitch + axPitch * 0.7) +
+      racer.wAccel * (0.5 + vyPitch * 0.45 + axPitch * 0.4) +
+      racer.wFalling * (-0.06 + clamp(racer.vy * 0.0002, 0, 0.14));
+
+    // Critically damped angular spring for silky movement follow-through
+    const kTilt = 95;
+    const dTilt = 14.5;
+    const tiltAcc = (targetTilt - racer.tilt) * kTilt - racer.tiltVel * dTilt;
+    racer.tiltVel += tiltAcc * dt;
+    racer.tilt = clamp(racer.tilt + racer.tiltVel * dt, -0.45, 0.74);
+
+    // Thruster nozzle gimbal (pivots slightly to push against forward/vertical motion)
+    const targetNozzle = clamp(
+      racer.wAccel * 0.26 + racer.wFlying * clamp(-racer.vy * 0.0003, -0.12, 0.18) - racer.wFalling * 0.16,
+      -0.25,
+      0.34
+    );
+    racer.nozzleAngle = lerp(racer.nozzleAngle, targetNozzle, 1 - Math.exp(-10 * dt));
+
+    // Secondary squash & stretch spring recovery
+    const squashAcc = (1 - racer.scaleX) * 140 - racer.scaleVel * 15;
+    racer.scaleVel += squashAcc * dt;
+    racer.scaleX = clamp(racer.scaleX + racer.scaleVel * dt, 0.82, 1.2);
+    racer.scaleY = 1 / racer.scaleX;
+
+    // Scarf whip frequency follows speed & acceleration
+    const scarfSpeed = 7 + racer.wAccel * 18 + racer.wFlying * 9 + racer.wFalling * 7 + clamp(racer.vx / 140, 0, 9);
+    racer.scarfPhase += dt * scarfSpeed;
+  }
+
+  function triggerSquash(racer, sx) {
+    racer.scaleX = clamp(sx, 0.84, 1.18);
+    racer.scaleY = 1 / racer.scaleX;
+    racer.scaleVel = 0;
+  }
+
   function applyVerticalBoundaries(racer, dt, emitFx = true) {
+    const wasGrounded = racer.grounded;
     // Ground boundary
     const floorY = GROUND_Y - racer.radius;
     if (racer.y >= floorY) {
-      if (!racer.grounded && racer.vy > 210 && emitFx) {
+      if (!wasGrounded && racer.vy > 180 && emitFx) {
+        triggerSquash(racer, 1.16);
         if (racer.isPlayer) {
           sound.playThud(racer.vy / 600);
           screenShake = Math.max(screenShake, Math.min(5, racer.vy / 160));
         }
-        spawnGroundDust(racer.x, GROUND_Y, 6, false);
+        spawnGroundDust(racer.x, GROUND_Y, 8, false);
       }
       racer.y = floorY;
       if (racer.vy > 180) {
@@ -970,6 +1168,9 @@
         racer.grounded = true;
       }
     } else {
+      if (wasGrounded && racer.vy < -140) {
+        triggerSquash(racer, 0.88);
+      }
       racer.grounded = false;
     }
 
@@ -977,6 +1178,7 @@
     const roofY = CEILING_Y + racer.radius + 4;
     if (racer.y <= roofY) {
       if (racer.vy < -100 && emitFx) {
+        triggerSquash(racer, 1.13);
         spawnCeilingRipple(racer.x);
         if (racer.isPlayer) sound.playThud(0.35);
       }
@@ -986,7 +1188,7 @@
 
     // Stride animation when running along the ground
     if (racer.grounded) {
-      racer.stridePhase += dt * (racer.vx / 48);
+      racer.stridePhase += dt * (racer.vx / 44);
     }
   }
 
@@ -1049,18 +1251,15 @@
     player.y += player.vy * dt;
 
     applyVerticalBoundaries(player, dt, true);
-
-    // Expressive tilt based on vertical velocity & forward drive
-    const targetTilt = player.grounded
-      ? 0.22
-      : clamp(0.18 + player.vy * 0.00052 + (player.boosting ? 0.14 : 0), -0.34, 0.56);
-    player.tilt = lerp(player.tilt, targetTilt, 1 - Math.exp(-11 * dt));
-    player.scarfPhase += dt * (player.boosting ? 26 : 15);
+    updateRacerAnimation(player, dt);
 
     // Exhaust particles & audio
-    if (thrust || player.boosting) {
-      spawnExhaust(player, player.boosting);
-      sound.setJetIntensity(player.boosting ? 1 : 0.72, player.boosting);
+    if (player.flamePower > 0.12) {
+      spawnExhaust(player, dt, player.flamePower);
+      sound.setJetIntensity(player.boosting ? 1 : Math.min(0.76, player.flamePower * 0.65), player.boosting);
+    } else if (player.animState === "falling") {
+      spawnIdleSmokeWisp(player);
+      sound.setJetIntensity(0.03, false);
     } else if (player.grounded && Math.random() < 0.35) {
       spawnGroundDust(player.x - 12, GROUND_Y, 1, false);
       sound.setJetIntensity(0.08, false);
@@ -1129,15 +1328,12 @@
       r.y += r.vy * dt;
 
       applyVerticalBoundaries(r, dt, true);
+      updateRacerAnimation(r, dt);
 
-      const targetTilt = r.grounded
-        ? 0.2
-        : clamp(0.16 + r.vy * 0.0005, -0.3, 0.48);
-      r.tilt = lerp(r.tilt, targetTilt, 1 - Math.exp(-9 * dt));
-      r.scarfPhase += dt * 14;
-
-      if (wantThrust && Math.random() < 0.78) {
-        spawnExhaust(r, r.boosting);
+      if (r.flamePower > 0.12) {
+        spawnExhaust(r, dt, r.flamePower);
+      } else if (r.animState === "falling") {
+        spawnIdleSmokeWisp(r);
       }
 
       // Rival ring surges
@@ -1196,10 +1392,14 @@
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       if (p.type === "smoke") {
-        p.size += 22 * dt;
-        p.vy -= 18 * dt;
+        p.size += 28 * dt;
+        p.vx *= Math.pow(0.28, dt);
+        p.vy -= 26 * dt;
       } else if (p.type === "flame") {
-        p.size = Math.max(1, p.size - 16 * dt);
+        p.size = Math.max(0.8, p.size - 18 * dt);
+      } else if (p.type === "spark") {
+        p.vx *= Math.pow(0.65, dt);
+        p.vy *= Math.pow(0.65, dt);
       }
     }
 
@@ -1233,26 +1433,30 @@
   }
 
   function updateDemoFlight(dt) {
-    // Gentle lively hover-cruise behind the start screen
-    const demoVx = 285;
+    // Showcase smooth transitions between flying, accelerating & falling behind start screen
+    const demoVx = 285 + Math.sin(globalTime * 0.75) * 95;
     player.vx = demoVx;
     player.x += demoVx * dt;
-    player.y = 350 + Math.sin(globalTime * 1.9) * 58;
-    player.vy = Math.cos(globalTime * 1.9) * 110;
+    player.y = 345 + Math.sin(globalTime * 1.45) * 68;
+    player.vy = Math.cos(globalTime * 1.45) * 145;
     player.grounded = false;
-    player.tilt = 0.2 + player.vy * 0.0005;
-    player.scarfPhase += dt * 13;
-    player.thrusting = Math.sin(globalTime * 1.9) < 0.35;
-    if (player.thrusting) spawnExhaust(player, false);
+    player.thrusting = player.vy < 45;
+    player.boosting = Math.sin(globalTime * 0.75) > 0.62;
+    updateRacerAnimation(player, dt);
+    if (player.flamePower > 0.12) spawnExhaust(player, dt, player.flamePower);
+    else spawnIdleSmokeWisp(player);
 
     rivals.forEach((r, idx) => {
-      r.vx = demoVx - 4 + idx * 8;
+      r.vx = demoVx - 10 + idx * 14;
       r.x += r.vx * dt;
-      r.y = 240 + idx * 195 + Math.sin(globalTime * (1.5 + idx * 0.3) + idx * 2) * 42;
+      r.y = 240 + idx * 195 + Math.sin(globalTime * (1.35 + idx * 0.25) + idx * 2) * 48;
+      r.vy = Math.cos(globalTime * (1.35 + idx * 0.25) + idx * 2) * 110;
       r.grounded = false;
-      r.tilt = 0.18 + Math.cos(globalTime * 1.5 + idx) * 0.08;
-      r.scarfPhase += dt * 12;
-      if (Math.random() < 0.45) spawnExhaust(r, false);
+      r.thrusting = r.vy < 35;
+      r.boosting = false;
+      updateRacerAnimation(r, dt);
+      if (r.flamePower > 0.12) spawnExhaust(r, dt, r.flamePower);
+      else spawnIdleSmokeWisp(r);
     });
 
     cameraX = player.x - view.worldW * 0.32;
@@ -1311,9 +1515,19 @@
         }, 720);
       }
 
-      // Gentle pre-launch idle flame revving if holding thrust
-      if (isThrusting() && Math.random() < 0.7) {
-        spawnExhaust(player, false);
+      // Pre-launch idle animation (with revving flame if player holds thrust)
+      player.thrusting = isThrusting();
+      player.boosting = false;
+      updateRacerAnimation(player, dt, "idle");
+      rivals.forEach((r) => {
+        r.thrusting = false;
+        r.boosting = false;
+        updateRacerAnimation(r, dt, "idle");
+      });
+      if (player.flamePower > 0.12) {
+        spawnExhaust(player, dt, player.flamePower * 0.65);
+      } else {
+        spawnIdleSmokeWisp(player);
       }
       cameraX = lerp(cameraX, player.x - Math.min(view.worldW * 0.28, 300), 1 - Math.exp(-6 * dt));
       updateScarfTrails(false);
@@ -1348,19 +1562,24 @@
 
     if (state === STATE.FINISHED) {
       // Graceful post-finish coast
-      player.vx = lerp(player.vx, 120, 1 - Math.exp(-2.2 * dt));
+      player.thrusting = false;
+      player.boosting = false;
+      player.vx = lerp(player.vx, 0, 1 - Math.exp(-2.1 * dt));
       player.x += player.vx * dt;
       player.vy = clamp(player.vy + GRAVITY * 0.7 * dt, -300, 480);
       player.y += player.vy * dt;
       applyVerticalBoundaries(player, dt, false);
-      player.tilt = lerp(player.tilt, player.grounded ? 0.05 : 0.14, 1 - Math.exp(-5 * dt));
+      updateRacerAnimation(player, dt, player.grounded && player.vx < 85 ? "idle" : null);
 
       for (const r of rivals) {
-        r.vx = lerp(r.vx, 110, 1 - Math.exp(-2.2 * dt));
+        r.thrusting = false;
+        r.boosting = false;
+        r.vx = lerp(r.vx, 0, 1 - Math.exp(-2.1 * dt));
         r.x += r.vx * dt;
         r.vy = clamp(r.vy + GRAVITY * 0.7 * dt, -300, 480);
         r.y += r.vy * dt;
         applyVerticalBoundaries(r, dt, false);
+        updateRacerAnimation(r, dt, r.grounded && r.vx < 85 ? "idle" : null);
       }
 
       cameraX = lerp(cameraX, player.x - view.worldW * 0.36, 1 - Math.exp(-3 * dt));
@@ -1867,156 +2086,663 @@
     }
   }
 
-  function drawRacer(r) {
-    const sx = r.x - cameraX;
-    if (sx < -120 || sx > view.worldW + 120) return;
+  function computePose(r) {
+    const t = r.animClock;
+    const breath = Math.sin(t * 2.6);
+    const flutter = Math.sin(t * 14);
+    const s = Math.sin(r.stridePhase);
+    const sOpp = Math.sin(r.stridePhase + Math.PI);
 
-    // 1. Draw trailing scarf/plume in world space first
+    // 1. IDLE: upright relaxed stance, subtle chest breathing & slight knee flex
+    const idle = {
+      torsoY: breath * 1.4,
+      headY: breath * 1.9,
+      headTilt: Math.sin(t * 1.8) * 0.04,
+      frontKneeX: 7,
+      frontKneeY: 16,
+      frontFootX: 4,
+      frontFootY: 25,
+      backKneeX: -1,
+      backKneeY: 16,
+      backFootX: -5,
+      backFootY: 25,
+      frontElbowX: 9,
+      frontElbowY: 4 + breath * 0.8,
+      frontHandX: 15,
+      frontHandY: 3 + breath * 0.6,
+      backElbowX: 6,
+      backElbowY: 1,
+      backHandX: 12,
+      backHandY: -2,
+    };
+
+    // 2. RUN: energetic ground sprint cycle
+    const run = {
+      torsoY: -Math.abs(s) * 2.2,
+      headY: -Math.abs(s) * 2.4,
+      headTilt: 0.06,
+      frontKneeX: 6 + s * 9,
+      frontKneeY: 16 - Math.max(0, s) * 4,
+      frontFootX: 2 + s * 14,
+      frontFootY: 25 - Math.max(0, s) * 5,
+      backKneeX: 4 + sOpp * 9,
+      backKneeY: 16 - Math.max(0, sOpp) * 4,
+      backFootX: 0 + sOpp * 14,
+      backFootY: 25 - Math.max(0, sOpp) * 5,
+      frontElbowX: 3 + sOpp * 8,
+      frontElbowY: 3,
+      frontHandX: 12 + sOpp * 6,
+      frontHandY: 1 + Math.abs(sOpp) * 2,
+      backElbowX: 5 + s * 7,
+      backElbowY: 1,
+      backHandX: 14 + s * 5,
+      backHandY: -1,
+    };
+
+    // 3. FLYING: heroic forward glide, knees slightly bent and swept back
+    const flyFlutter = Math.sin(t * 7.5) * 1.4;
+    const flying = {
+      torsoY: -1 + Math.sin(t * 5) * 0.8,
+      headY: -1.5,
+      headTilt: -0.09,
+      frontKneeX: -1,
+      frontKneeY: 16 + flyFlutter * 0.4,
+      frontFootX: -9,
+      frontFootY: 24 + flyFlutter,
+      backKneeX: -6,
+      backKneeY: 15 - flyFlutter * 0.4,
+      backFootX: -15,
+      backFootY: 22 - flyFlutter,
+      frontElbowX: 8,
+      frontElbowY: 4,
+      frontHandX: 16,
+      frontHandY: 1,
+      backElbowX: 10,
+      backElbowY: -2,
+      backHandX: 19,
+      backHandY: -5,
+    };
+
+    // 4. ACCELERATING: streamlined slipstream tuck, legs straight back, head low
+    const buzz = flutter * 0.9;
+    const accel = {
+      torsoY: 0,
+      headY: 1.5,
+      headTilt: -0.24,
+      frontKneeX: -9,
+      frontKneeY: 13 + buzz,
+      frontFootX: -20,
+      frontFootY: 18 + buzz * 1.3,
+      backKneeX: -13,
+      backKneeY: 11 - buzz,
+      backFootX: -25,
+      backFootY: 15 - buzz * 1.3,
+      frontElbowX: 9,
+      frontElbowY: 1,
+      frontHandX: 19,
+      frontHandY: -3,
+      backElbowX: 11,
+      backElbowY: -3,
+      backHandX: 21,
+      backHandY: -7,
+    };
+
+    // 5. FALLING: braced upright descent, knees lifted, arms flared for balance
+    const dragWave = Math.sin(t * 11) * 2.1;
+    const falling = {
+      torsoY: 0,
+      headY: -2.5,
+      headTilt: 0.14,
+      frontKneeX: 10,
+      frontKneeY: 13 + dragWave * 0.3,
+      frontFootX: 7,
+      frontFootY: 23 + dragWave * 0.5,
+      backKneeX: 3,
+      backKneeY: 14 - dragWave * 0.3,
+      backFootX: -2,
+      backFootY: 24 - dragWave * 0.5,
+      frontElbowX: -6,
+      frontElbowY: -7 + dragWave * 0.5,
+      frontHandX: 2,
+      frontHandY: -13 + dragWave,
+      backElbowX: 10,
+      backElbowY: -8 - dragWave * 0.5,
+      backHandX: 17,
+      backHandY: -15 - dragWave,
+    };
+
+    // Normalized weighted blend across all 5 states
+    const wSum = r.wIdle + r.wRun + r.wFlying + r.wAccel + r.wFalling || 1;
+    const blend = (key) =>
+      (idle[key] * r.wIdle +
+        run[key] * r.wRun +
+        flying[key] * r.wFlying +
+        accel[key] * r.wAccel +
+        falling[key] * r.wFalling) /
+      wSum;
+
+    return {
+      torsoY: blend("torsoY"),
+      headY: blend("headY"),
+      headTilt: blend("headTilt"),
+      frontKneeX: blend("frontKneeX"),
+      frontKneeY: blend("frontKneeY"),
+      frontFootX: blend("frontFootX"),
+      frontFootY: blend("frontFootY"),
+      backKneeX: blend("backKneeX"),
+      backKneeY: blend("backKneeY"),
+      backFootX: blend("backFootX"),
+      backFootY: blend("backFootY"),
+      frontElbowX: blend("frontElbowX"),
+      frontElbowY: blend("frontElbowY"),
+      frontHandX: blend("frontHandX"),
+      frontHandY: blend("frontHandY"),
+      backElbowX: blend("backElbowX"),
+      backElbowY: blend("backElbowY"),
+      backHandX: blend("backHandX"),
+      backHandY: blend("backHandY"),
+    };
+  }
+
+  function drawJetpackFlame(power, animClock, isTurbo, nozzleX, nozzleY) {
+    if (power <= 0.02) return;
+
+    const flickA = Math.sin(animClock * 42) * 0.14;
+    const flickB = Math.cos(animClock * 59 + 1.2) * 0.12;
+    const flicker = 1 + flickA + flickB;
+    const sway = Math.sin(animClock * 31) * (isTurbo ? 2.8 : 1.6);
+
+    const flameLen =
+      power < 0.15
+        ? 10 * (0.7 + power * 2.5) * flicker // Subtle idle pilot light
+        : (24 + power * 26) * flicker;
+    const flameW =
+      power < 0.15
+        ? 4.2
+        : (7.5 + power * 4.2) * (0.94 + flickB * 0.5);
+
     ctx.save();
-    ctx.strokeStyle = r.colors.scarf;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    for (let i = 0; i < r.scarfTrail.length - 1; i++) {
-      const a = r.scarfTrail[i];
-      const b = r.scarfTrail[i + 1];
-      ctx.lineWidth = Math.max(2, 7.5 - i * 0.9);
-      ctx.beginPath();
-      ctx.moveTo(a.x - cameraX, a.y);
-      ctx.lineTo(b.x - cameraX, b.y);
-      ctx.stroke();
+    ctx.translate(nozzleX, nozzleY);
+
+    // Soft additive-feel outer radiant bloom
+    const glowR = flameLen * (isTurbo ? 1.15 : 0.95);
+    const bloom = ctx.createRadialGradient(0, glowR * 0.28, 2, 0, glowR * 0.28, glowR);
+    if (isTurbo) {
+      bloom.addColorStop(0, "rgba(125, 211, 252, 0.55)");
+      bloom.addColorStop(0.5, "rgba(14, 165, 233, 0.22)");
+      bloom.addColorStop(1, "rgba(14, 165, 233, 0)");
+    } else {
+      bloom.addColorStop(0, "rgba(253, 224, 71, 0.48)");
+      bloom.addColorStop(0.5, "rgba(249, 115, 22, 0.18)");
+      bloom.addColorStop(1, "rgba(249, 115, 22, 0)");
     }
+    ctx.fillStyle = bloom;
+    ctx.beginPath();
+    ctx.arc(0, glowR * 0.25, glowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer flame cone
+    const outerGrad = ctx.createLinearGradient(0, 0, 0, flameLen);
+    if (isTurbo) {
+      outerGrad.addColorStop(0, "#e0f2fe");
+      outerGrad.addColorStop(0.35, "#38bdf8");
+      outerGrad.addColorStop(1, "rgba(3, 105, 161, 0)");
+    } else {
+      outerGrad.addColorStop(0, "#fef08a");
+      outerGrad.addColorStop(0.45, "#f97316");
+      outerGrad.addColorStop(1, "rgba(220, 38, 38, 0)");
+    }
+    ctx.fillStyle = outerGrad;
+    ctx.beginPath();
+    ctx.moveTo(-flameW, 0);
+    ctx.quadraticCurveTo(-flameW * 0.72, flameLen * 0.58, sway, flameLen);
+    ctx.quadraticCurveTo(flameW * 0.72, flameLen * 0.58, flameW, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Mid bright plasma tongue
+    const midLen = flameLen * 0.68;
+    const midW = flameW * 0.62;
+    ctx.fillStyle = isTurbo ? "#bae6fd" : "#fde047";
+    ctx.beginPath();
+    ctx.moveTo(-midW, 0);
+    ctx.quadraticCurveTo(-midW * 0.65, midLen * 0.55, sway * 0.5, midLen);
+    ctx.quadraticCurveTo(midW * 0.65, midLen * 0.55, midW, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Superheated white core
+    const coreLen = flameLen * 0.36;
+    const coreW = flameW * 0.34;
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.moveTo(-coreW, 0);
+    ctx.quadraticCurveTo(-coreW * 0.5, coreLen * 0.6, sway * 0.2, coreLen);
+    ctx.quadraticCurveTo(coreW * 0.5, coreLen * 0.6, coreW, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Mach shock diamonds during strong acceleration / turbo boost
+    if (isTurbo && power > 1.1) {
+      ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+      for (let d = 1; d <= 2; d++) {
+        const dy = flameLen * (0.28 + d * 0.2);
+        const dr = 3.6 - d * 0.8;
+        ctx.beginPath();
+        ctx.moveTo(sway * (dy / flameLen), dy - dr * 1.3);
+        ctx.lineTo(sway * (dy / flameLen) + dr, dy);
+        ctx.lineTo(sway * (dy / flameLen), dy + dr * 1.3);
+        ctx.lineTo(sway * (dy / flameLen) - dr, dy);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
     ctx.restore();
+  }
 
-    // 2. Draw articulated racer character + jetpack
-    ctx.save();
-    ctx.translate(sx, r.y);
-    ctx.rotate(r.tilt);
-
+  function drawScarfRibbon(r) {
+    const pts = r.scarfTrail;
+    if (pts.length < 3) return;
     const c = r.colors;
 
-    // Back leg
-    const stride = r.grounded ? Math.sin(r.stridePhase) : 0.25;
-    drawLimb(-2, 10, -4 - stride * 12, 23, 8, c.suitDark);
-    // Back arm
-    drawLimb(2, -4, 15, 2, 6, c.suitDark);
+    // Tapered smooth ribbon using quadratic Bézier centerline offsets
+    const topPts = [];
+    const botPts = [];
+    for (let i = 0; i < pts.length; i++) {
+      const prev = pts[Math.max(0, i - 1)];
+      const next = pts[Math.min(pts.length - 1, i + 1)];
+      const dx = next.x - prev.x;
+      const dy = next.y - prev.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const halfW = lerp(5.2, 0.7, i / (pts.length - 1));
+      topPts.push({ x: pts[i].x - cameraX + nx * halfW, y: pts[i].y + ny * halfW });
+      botPts.push({ x: pts[i].x - cameraX - nx * halfW, y: pts[i].y - ny * halfW });
+    }
 
-    // Metallic Twin-Nozzle Jetpack (mounted firmly on back)
     ctx.save();
-    ctx.translate(-17, 1);
-    // Fuel canister body
-    ctx.fillStyle = c.pack;
     ctx.beginPath();
-    ctx.roundRect(-11, -18, 18, 32, 7);
+    ctx.moveTo(topPts[0].x, topPts[0].y);
+    for (let i = 1; i < topPts.length - 1; i++) {
+      const mx = (topPts[i].x + topPts[i + 1].x) * 0.5;
+      const my = (topPts[i].y + topPts[i + 1].y) * 0.5;
+      ctx.quadraticCurveTo(topPts[i].x, topPts[i].y, mx, my);
+    }
+    const tip = pts[pts.length - 1];
+    ctx.lineTo(tip.x - cameraX, tip.y);
+    for (let i = botPts.length - 2; i >= 1; i--) {
+      const mx = (botPts[i].x + botPts[i - 1].x) * 0.5;
+      const my = (botPts[i].y + botPts[i - 1].y) * 0.5;
+      ctx.quadraticCurveTo(botPts[i].x, botPts[i].y, mx, my);
+    }
+    ctx.closePath();
+
+    const grad = ctx.createLinearGradient(
+      pts[0].x - cameraX,
+      pts[0].y,
+      tip.x - cameraX,
+      tip.y
+    );
+    grad.addColorStop(0, c.scarf);
+    grad.addColorStop(1, c.scarfEdge);
+    ctx.fillStyle = grad;
     ctx.fill();
-    ctx.strokeStyle = "#1e293b";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.45)";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawArticulatedLimb(x1, y1, mx, my, x2, y2, width, color, padColor) {
+    // Dark crisp comic-arcade outline pass
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = width + 3.4;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(mx, my);
+    ctx.lineTo(x2, y2);
     ctx.stroke();
 
-    // Top pressure cap
-    ctx.fillStyle = c.suit;
+    // Inner shaded limb fill
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
     ctx.beginPath();
-    ctx.roundRect(-10, -21, 16, 7, 3);
-    ctx.fill();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(mx, my);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
 
-    // Boost charge LED bar on player's jetpack
-    const ledPct = r.isPlayer ? r.boostEnergy / 100 : 0.7;
-    ctx.fillStyle = "#0f172a";
-    ctx.fillRect(-5, -10, 5, 16);
-    ctx.fillStyle = r.boosting ? "#38bdf8" : ledPct >= 0.16 ? "#22d3ee" : "#94a3b8";
-    const h = Math.max(2, 14 * ledPct);
-    ctx.fillRect(-4, 5 - h, 3, h);
-
-    // Flared rocket nozzle
-    ctx.fillStyle = "#334155";
-    ctx.beginPath();
-    ctx.moveTo(-7, 14);
-    ctx.lineTo(5, 14);
-    ctx.lineTo(8, 22);
-    ctx.lineTo(-10, 22);
-    ctx.closePath();
-    ctx.fill();
-
-    // Active inner nozzle glow
-    if (r.thrusting || r.boosting) {
-      ctx.fillStyle = r.boosting ? "#38bdf8" : "#fef08a";
+    // Joint armor pad (knee / elbow)
+    if (padColor) {
+      ctx.fillStyle = padColor;
       ctx.beginPath();
-      ctx.ellipse(-1, 22, r.boosting ? 10 : 7, r.boosting ? 18 : 11, 0, 0, Math.PI * 2);
+      ctx.arc(mx, my, width * 0.42, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.ellipse(-1, 20, 4.5, 7, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
     }
-    ctx.restore();
+  }
 
-    // Torso flight suit
-    ctx.fillStyle = c.suit;
+  function drawRacingBoot(footX, footY, angle, color, soleColor) {
+    ctx.save();
+    ctx.translate(footX, footY);
+    ctx.rotate(angle);
+    // Boot shell
+    ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.roundRect(-11, -13, 22, 26, 9);
+    ctx.roundRect(-5, -4, 14, 8, 4);
     ctx.fill();
     ctx.strokeStyle = "#0f172a";
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.8;
     ctx.stroke();
+    // Sole tread highlight
+    ctx.fillStyle = soleColor;
+    ctx.fillRect(-4, 2, 12, 2.2);
+    ctx.restore();
+  }
 
-    // Crisp chest racing stripe
+  function drawRacer(r) {
+    const sx = r.x - cameraX;
+    if (sx < -140 || sx > view.worldW + 140) return;
+
+    const c = r.colors;
+    const p = computePose(r);
+    const isTurbo = r.flamePower > 1.15;
+
+    // 1. Flowing tapered racing scarf in world space behind the character
+    drawScarfRibbon(r);
+
+    // 2. Articulated racer character + twin-thruster jetpack
+    ctx.save();
+    ctx.translate(sx, r.y + p.torsoY);
+    ctx.rotate(r.tilt);
+    ctx.scale(r.scaleX, r.scaleY);
+
+    // --- Back Arm ---
+    drawArticulatedLimb(3, -5, p.backElbowX, p.backElbowY, p.backHandX, p.backHandY, 5.6, c.suitDark, "#334155");
+    ctx.fillStyle = c.helmet;
+    ctx.beginPath();
+    ctx.arc(p.backHandX, p.backHandY, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // --- Back Leg & Boot ---
+    drawArticulatedLimb(-2, 8, p.backKneeX, p.backKneeY, p.backFootX, p.backFootY, 7.6, c.suitDark, "#475569");
+    drawRacingBoot(
+      p.backFootX,
+      p.backFootY,
+      Math.atan2(p.backFootY - p.backKneeY, p.backFootX - p.backKneeX) - Math.PI * 0.45,
+      "#1e293b",
+      c.suit
+    );
+
+    // --- Deluxe Twin-Thruster Racing Jetpack ---
+    ctx.save();
+    ctx.translate(-16, 1);
+
+    // Small rear aero stabilizer winglet
+    const wingPitch = clamp(-r.vy * 0.0005 + r.wAccel * 0.25, -0.25, 0.35);
+    ctx.save();
+    ctx.translate(-10, -8);
+    ctx.rotate(wingPitch);
+    ctx.fillStyle = c.suit;
+    ctx.beginPath();
+    ctx.moveTo(0, -4);
+    ctx.lineTo(-15, -13);
+    ctx.lineTo(-12, -2);
+    ctx.lineTo(0, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
     ctx.fillStyle = c.accent;
     ctx.beginPath();
-    ctx.roundRect(1, -10, 6, 19, 3);
-    ctx.fill();
-
-    // Front leg & racing boot
-    drawLimb(2, 11, 3 + stride * 12, 24, 8.5, c.suit);
-    // Boot tip
-    ctx.fillStyle = "#0f172a";
-    ctx.beginPath();
-    ctx.roundRect(stride * 12 - 1, 20, 12, 7, 3);
-    ctx.fill();
-
-    // Front arm gripping jetpack harness
-    drawLimb(-1, -4, 13, 5, 6.5, c.suit);
-    // Glove
-    ctx.fillStyle = c.helmet;
-    ctx.beginPath();
-    ctx.arc(13, 5, 4, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Aerodynamic Racing Helmet
-    ctx.fillStyle = c.helmet;
-    ctx.beginPath();
-    ctx.arc(2, -21, 14, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#0f172a";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Helmet racing crest
-    ctx.fillStyle = c.suit;
-    ctx.beginPath();
-    ctx.arc(1, -24, 10, Math.PI * 1.15, Math.PI * 1.9);
-    ctx.lineTo(1, -21);
+    ctx.moveTo(-4, -3);
+    ctx.lineTo(-13, -10);
+    ctx.lineTo(-11, -4);
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
 
-    // Glossy visor
-    ctx.fillStyle = c.visor;
+    // Gimbaled nozzles & layered jet flames
+    ctx.save();
+    ctx.translate(-1, 14);
+    ctx.rotate(r.nozzleAngle);
+    drawJetpackFlame(r.flamePower * 0.9, r.animClock + 0.7, isTurbo, -6, 7);
+    drawJetpackFlame(r.flamePower, r.animClock, isTurbo, 4, 8);
+
+    // Left nozzle bell
+    ctx.fillStyle = "#334155";
     ctx.beginPath();
-    ctx.ellipse(9, -20, 8.5, 6.2, -0.1, 0, Math.PI * 2);
+    ctx.moveTo(-10, -1);
+    ctx.lineTo(-2, -1);
+    ctx.lineTo(0, 8);
+    ctx.lineTo(-12, 8);
+    ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = "#0f172a";
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    // Visor highlight gleam
-    ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
+    // Right nozzle bell
+    ctx.fillStyle = "#475569";
     ctx.beginPath();
-    ctx.ellipse(10.5, -22.5, 3.6, 1.8, -0.35, 0, Math.PI * 2);
+    ctx.moveTo(0, -1);
+    ctx.lineTo(8, -1);
+    ctx.lineTo(10, 8);
+    ctx.lineTo(-2, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Heated nozzle rim glow
+    if (r.flamePower > 0.2) {
+      ctx.fillStyle = isTurbo ? "#38bdf8" : "#fb923c";
+      ctx.fillRect(-10.5, 6, 9, 2.2);
+      ctx.fillRect(-0.5, 6, 9, 2.2);
+    }
+    ctx.restore();
+
+    // Brushed metallic twin canister chassis
+    const packGrad = ctx.createLinearGradient(-12, 0, 8, 0);
+    packGrad.addColorStop(0, c.packDark);
+    packGrad.addColorStop(0.38, c.pack);
+    packGrad.addColorStop(0.75, "#ffffff");
+    packGrad.addColorStop(1, c.packDark);
+    ctx.fillStyle = packGrad;
+    ctx.beginPath();
+    ctx.roundRect(-12, -17, 20, 32, 8);
+    ctx.fill();
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Top pressure dome cap
+    ctx.fillStyle = c.suit;
+    ctx.beginPath();
+    ctx.roundRect(-11, -21, 18, 8, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Energy gauge strip on side of jetpack
+    const ledPct = r.isPlayer ? r.boostEnergy / 100 : 0.72;
+    ctx.fillStyle = "#0f172a";
+    ctx.beginPath();
+    ctx.roundRect(-6, -9, 6, 17, 3);
+    ctx.fill();
+    ctx.fillStyle = isTurbo ? "#7dd3fc" : ledPct >= 0.16 ? "#22d3ee" : "#94a3b8";
+    const h = Math.max(2, 13 * ledPct);
+    ctx.beginPath();
+    ctx.roundRect(-4.5, 6 - h, 3, h, 1.5);
     ctx.fill();
 
+    // Subtle rim light reflected from flames onto bottom of pack
+    if (r.flamePower > 0.25) {
+      ctx.fillStyle = isTurbo
+        ? `rgba(56, 189, 248, ${Math.min(0.42, r.flamePower * 0.26)})`
+        : `rgba(251, 146, 60, ${Math.min(0.38, r.flamePower * 0.24)})`;
+      ctx.beginPath();
+      ctx.roundRect(-11, 7, 18, 7, 3);
+      ctx.fill();
+    }
     ctx.restore();
+
+    // --- Torso Armored Flight Suit ---
+    const torsoGrad = ctx.createLinearGradient(-12, -13, 12, 13);
+    torsoGrad.addColorStop(0, c.suitDark);
+    torsoGrad.addColorStop(0.45, c.suit);
+    torsoGrad.addColorStop(1, c.suitLight);
+    ctx.fillStyle = torsoGrad;
+    ctx.beginPath();
+    ctx.roundRect(-11, -13, 23, 27, 9);
+    ctx.fill();
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2.1;
+    ctx.stroke();
+
+    // Crisp angled chest racing stripe
+    ctx.fillStyle = c.accent;
+    ctx.beginPath();
+    ctx.moveTo(0, -11);
+    ctx.lineTo(7, -11);
+    ctx.lineTo(9, 10);
+    ctx.lineTo(2, 10);
+    ctx.closePath();
+    ctx.fill();
+
+    // Jetpack shoulder harness straps + glowing buckle core
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-10, -8);
+    ctx.lineTo(10, -2);
+    ctx.moveTo(-10, 6);
+    ctx.lineTo(10, 6);
+    ctx.stroke();
+
+    ctx.fillStyle = isTurbo ? "#38bdf8" : "#fde047";
+    ctx.beginPath();
+    ctx.arc(5, 1, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Waist racing belt
+    ctx.fillStyle = "#0f172a";
+    ctx.beginPath();
+    ctx.roundRect(-11, 8, 22, 5.5, 2.5);
+    ctx.fill();
+    ctx.fillStyle = c.accent;
+    ctx.fillRect(-1, 9.2, 6, 3);
+
+    // --- Front Leg & Racing Boot ---
+    drawArticulatedLimb(3, 10, p.frontKneeX, p.frontKneeY, p.frontFootX, p.frontFootY, 8.2, c.suit, c.accent);
+    drawRacingBoot(
+      p.frontFootX,
+      p.frontFootY,
+      Math.atan2(p.frontFootY - p.frontKneeY, p.frontFootX - p.frontKneeX) - Math.PI * 0.45,
+      "#0f172a",
+      c.suitLight
+    );
+
+    // --- Front Arm & Armored Glove ---
+    drawArticulatedLimb(0, -5, p.frontElbowX, p.frontElbowY, p.frontHandX, p.frontHandY, 6.2, c.suit, c.accent);
+    ctx.fillStyle = c.helmet;
+    ctx.beginPath();
+    ctx.arc(p.frontHandX, p.frontHandY, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Shoulder pauldron armor cap
+    ctx.fillStyle = c.accent;
+    ctx.beginPath();
+    ctx.ellipse(-1, -7, 6.5, 4.8, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // --- Aerodynamic Sculpted Racing Helmet ---
+    ctx.save();
+    ctx.translate(2, -21 + (p.headY - p.torsoY * 0.5));
+    ctx.rotate(p.headTilt);
+
+    // Main metallic shell
+    const helmGrad = ctx.createRadialGradient(-4, -6, 2, 1, 0, 17);
+    helmGrad.addColorStop(0, c.helmetLight);
+    helmGrad.addColorStop(0.65, c.helmet);
+    helmGrad.addColorStop(1, "#020617");
+    ctx.fillStyle = helmGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 15.5, 14.2, -0.06, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2.1;
+    ctx.stroke();
+
+    // Rear aerodynamic helmet spoiler fin
+    ctx.fillStyle = c.suit;
+    ctx.beginPath();
+    ctx.moveTo(-11, -5);
+    ctx.lineTo(-20, -9);
+    ctx.lineTo(-14, 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Bold top racing crest stripe
+    ctx.fillStyle = c.suit;
+    ctx.beginPath();
+    ctx.arc(0, -1.5, 13.5, Math.PI * 1.12, Math.PI * 1.88);
+    ctx.lineTo(1, -2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Wide curved panoramic visor with sky gradient reflection
+    const visorGrad = ctx.createLinearGradient(2, -7, 15, 6);
+    visorGrad.addColorStop(0, "#ffffff");
+    visorGrad.addColorStop(0.24, c.visor);
+    visorGrad.addColorStop(1, c.visorDeep);
+    ctx.fillStyle = visorGrad;
+    ctx.beginPath();
+    ctx.ellipse(8.2, 0.5, 9.2, 6.8, -0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    // Glossy visor specular highlight glint
+    ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+    ctx.beginPath();
+    ctx.ellipse(10.2, -2.5, 4.1, 1.8, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ear-cup comm pod with LED indicator
+    ctx.fillStyle = c.pack;
+    ctx.beginPath();
+    ctx.arc(-5, 1.5, 4.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = isTurbo ? "#38bdf8" : "#34d399";
+    ctx.beginPath();
+    ctx.arc(-5, 1.5, 1.7, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore(); // end helmet
+    ctx.restore(); // end racer local transform
 
     // 3. Compact overhead callout tag
     if (state === STATE.COUNTDOWN || state === STATE.PLAYING || state === STATE.PAUSED) {
-      const labelY = r.y - 52;
+      const labelY = r.y - 54;
       if (r.isPlayer) {
         if (state === STATE.COUNTDOWN || raceTime < 3.5) {
           ctx.fillStyle = "#fde047";
@@ -2041,32 +2767,45 @@
     }
   }
 
-  function drawLimb(x1, y1, x2, y2, width, color) {
-    ctx.strokeStyle = "#0f172a";
-    ctx.lineWidth = width + 3;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
-
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
-  }
-
   function drawParticles() {
     for (const p of particles) {
       const t = p.life / p.maxLife;
-      const alpha = 1 - t;
-      ctx.globalAlpha = p.type === "smoke" ? alpha * 0.45 : alpha;
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x - cameraX, p.y, Math.max(0.5, p.size), 0, Math.PI * 2);
-      ctx.fill();
+      const sx = p.x - cameraX;
+
+      if (p.type === "smoke") {
+        // Soft billowing puff that fades and cools with age
+        const alpha = (1 - t) * (1 - t) * 0.42;
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = t < 0.35 ? p.color : p.shadeColor || "#94a3b8";
+        ctx.beginPath();
+        ctx.arc(sx, p.y, Math.max(1, p.size), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === "flame") {
+        // Incandescent shrinking core shifting color as it cools
+        const alpha = 1 - t;
+        let col = p.color;
+        if (p.isTurbo) {
+          col = t < 0.28 ? "#ffffff" : t < 0.65 ? "#38bdf8" : "#0284c7";
+        } else {
+          col = t < 0.25 ? "#ffffff" : t < 0.55 ? "#fde047" : "#f97316";
+        }
+        ctx.globalAlpha = alpha * 0.92;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(sx, p.y, Math.max(0.8, p.size), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === "spark") {
+        // Velocity-aligned glowing ember streak
+        const alpha = 1 - t;
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = Math.max(1, p.size * (1 - t * 0.5));
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(sx, p.y);
+        ctx.lineTo(sx - p.vx * 0.032, p.y - p.vy * 0.032);
+        ctx.stroke();
+      }
     }
     ctx.globalAlpha = 1;
   }
