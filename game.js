@@ -56,20 +56,24 @@
     {
       index: 2,
       number: 3,
-      name: "Solar Apex",
+      name: "Neon City",
+      theme: "neon",
       distanceM: 1500,
       timeLimit: 50,
-      checkpoints: [120, 265, 420, 585, 755, 930, 1110, 1300],
-      cpHeights: [330, 210, 455, 235, 450, 225, 395, 290],
-      cpHalfHeight: 78,
+      checkpoints: [125, 275, 430, 595, 765, 935, 1115, 1300],
+      cpHeights: [330, 195, 470, 215, 465, 200, 420, 280],
+      cpHalfHeight: 50, // Smallest precision checkpoints
       stationaryOnly: false,
-      fuelBurnMult: 1.08,
-      fuelRegenMult: 0.94,
+      fuelBurnMult: 1.24, // Tighter limited fuel
+      fuelRegenMult: 0.78,
+      fuelStationMeters: [515, 1025], // Only 2 strategic mid-air pods
+      speedMult: 1.15,
+      gravityMult: 1.1,
       showFlightPath: false,
       extraClouds: false,
-      obstacleGapMin: 980,
-      obstacleGapVar: 470,
-      sky: ["#3b1d5e", "#b84f6f", "#f29c6b", "#fde2a3", "#231e38"],
+      obstacleGapMin: 880,
+      obstacleGapVar: 380,
+      sky: ["#070316", "#160830", "#2d0f57", "#5c1769", "#0c071b"],
       seedOffset: 2027,
     },
   ];
@@ -865,6 +869,52 @@
     speed: (i % 2 === 0 ? 1 : -1) * (0.75 + (i % 3) * 0.2),
   }));
 
+  // Futuristic neon city skyline, billboards, stars & floating motes
+  const cityRng = createRng(209901);
+  const nightStars = Array.from({ length: 65 }, () => ({
+    x: cityRng() * 2000,
+    y: CEILING_Y + cityRng() * 240,
+    r: 0.8 + cityRng() * 1.8,
+    twinkle: cityRng() * Math.PI * 2,
+  }));
+  const NEON_PALETTE = ["#22d3ee", "#f472b6", "#a855f7", "#fde047", "#34d399"];
+  const AD_LABELS = ["JETPACK", "TURBO", "NEON 2099", "APEX", "BOOST+", "HYPER"];
+  const cityFarTowers = Array.from({ length: 22 }, (_, i) => ({
+    x: i * 145,
+    w: 92 + cityRng() * 68,
+    h: 165 + cityRng() * 220,
+    neon: NEON_PALETTE[i % NEON_PALETTE.length],
+    hasSpire: cityRng() > 0.45,
+    seed: cityRng(),
+  }));
+  const cityNearTowers = Array.from({ length: 16 }, (_, i) => ({
+    x: i * 210,
+    w: 118 + cityRng() * 76,
+    h: 130 + cityRng() * 190,
+    neon: NEON_PALETTE[(i * 2 + 1) % NEON_PALETTE.length],
+    hasAd: i % 2 === 0,
+    adText: AD_LABELS[i % AD_LABELS.length],
+    adW: 92,
+    adH: 38,
+    adOffsetY: 36 + Math.floor(cityRng() * 44),
+  }));
+  const neonMotes = Array.from({ length: 42 }, () => ({
+    x: cityRng() * 1800,
+    y: CEILING_Y + cityRng() * (GROUND_Y - CEILING_Y),
+    r: 1.5 + cityRng() * 2.8,
+    speed: 45 + cityRng() * 110,
+    drift: (cityRng() - 0.5) * 28,
+    color: NEON_PALETTE[Math.floor(cityRng() * NEON_PALETTE.length)],
+    phase: cityRng() * Math.PI * 2,
+  }));
+  const neonTraffic = Array.from({ length: 16 }, (_, i) => ({
+    x: cityRng() * 2400,
+    y: CEILING_Y + 75 + (i % 5) * 78,
+    len: 32 + cityRng() * 54,
+    speed: (i % 2 === 0 ? 1 : -1) * (150 + cityRng() * 180),
+    color: i % 2 === 0 ? "#22d3ee" : "#fb7185",
+  }));
+
   function generatePlatforms() {
     if (currentLevel.theme !== "factory") return [];
     const layout = [
@@ -959,6 +1009,52 @@
           radius: h.radius,
           speed: h.speed,
           spin: h.phase,
+          hitFlash: 0,
+          hitCooldown: 0,
+        };
+      });
+    }
+
+    // Level 3: Neon City high-speed laser barriers & fast moving drones
+    if (currentLevel.theme === "neon") {
+      const neonHazards = [
+        { type: "laser", m: 200, fromTop: true, barLen: 210, color: "#f472b6" },
+        { type: "drone", m: 350, baseY: 320, ampY: 140, speed: 3.1, phase: 0.3 },
+        { type: "laser", m: 485, fromTop: false, barLen: 205, color: "#22d3ee" },
+        { type: "drone", m: 675, baseY: 290, ampY: 150, speed: 3.45, phase: 1.5 },
+        { type: "laser", m: 830, fromTop: true, barLen: 225, color: "#a855f7" },
+        { type: "drone", m: 985, baseY: 350, ampY: 145, speed: 3.6, phase: 2.2 },
+        { type: "laser", m: 1185, fromTop: false, barLen: 215, color: "#f472b6" },
+        { type: "drone", m: 1360, baseY: 315, ampY: 150, speed: 3.85, phase: 0.9 },
+      ];
+      return neonHazards.map((h) => {
+        if (h.type === "laser") {
+          const y1 = h.fromTop ? CEILING_Y + 8 : GROUND_Y - 8 - h.barLen;
+          const y2 = h.fromTop ? CEILING_Y + 8 + h.barLen : GROUND_Y - 8;
+          return {
+            type: "barrier",
+            x: h.m * PIXELS_PER_METER,
+            y1,
+            y2,
+            halfWidth: 16,
+            pulse: h.m * 0.08,
+            neonColor: h.color,
+            hitFlash: 0,
+            hitCooldown: 0,
+          };
+        }
+        return {
+          type: "drone",
+          x: h.m * PIXELS_PER_METER,
+          baseX: h.m * PIXELS_PER_METER,
+          y: h.baseY,
+          baseY: h.baseY,
+          ampY: h.ampY,
+          speed: h.speed,
+          phase: h.phase,
+          radius: 25,
+          rotorPhase: h.phase * 2,
+          neon: true,
           hitFlash: 0,
           hitCooldown: 0,
         };
@@ -1096,13 +1192,20 @@
   }
 
   function generateFuelStations() {
-    // Explicit strategic stations for Level 1 & Level 2
+    // Explicit strategic stations for Level 1, Level 2 & Level 3
     if (Array.isArray(currentLevel.fuelStationMeters)) {
       return currentLevel.fuelStationMeters.map((m, idx) => {
-        const isGround = currentLevel.theme === "factory" ? idx !== 1 : idx % 2 === 0;
+        const isGround =
+          currentLevel.theme === "factory"
+            ? idx !== 1
+            : currentLevel.theme === "neon"
+            ? false
+            : idx % 2 === 0;
         let y = isGround ? GROUND_Y : 335;
         if (currentLevel.theme === "factory") {
           y = idx === 0 ? 430 : idx === 1 ? 295 : 455;
+        } else if (currentLevel.theme === "neon") {
+          y = idx === 0 ? 310 : 350;
         }
         return {
           x: m * PIXELS_PER_METER,
@@ -2638,6 +2741,26 @@
       bf.phase += dt * bf.speed;
     }
 
+    // Neon city ambient particles & aerial traffic streaks
+    if (currentLevel.theme === "neon") {
+      for (const m of neonMotes) {
+        m.phase += dt * 3.1;
+        m.x -= (player.vx * 0.14 + m.speed) * dt;
+        m.y += m.drift * dt;
+        if (m.x < -40) {
+          m.x = view.worldW + 60;
+          m.y = CEILING_Y + Math.random() * (GROUND_Y - CEILING_Y);
+        }
+        if (m.y < CEILING_Y + 8) m.y = GROUND_Y - 12;
+        if (m.y > GROUND_Y - 8) m.y = CEILING_Y + 12;
+      }
+      for (const tr of neonTraffic) {
+        tr.x += tr.speed * dt;
+        if (tr.speed > 0 && tr.x > 2500) tr.x = -120;
+        if (tr.speed < 0 && tr.x < -120) tr.x = 2500;
+      }
+    }
+
     // Moving obstacles, spinning mines, rotating fans, pistons, and barrier pulses
     for (const ob of obstacles) {
       if (ob.hitFlash > 0) ob.hitFlash = Math.max(0, ob.hitFlash - dt * 2.8);
@@ -3062,6 +3185,8 @@
 
     if (currentLevel.theme === "factory") {
       drawFactoryBackground();
+    } else if (currentLevel.theme === "neon") {
+      drawNeonCityBackground();
     } else {
       drawSkyAndSun();
       drawClouds();
@@ -3094,10 +3219,200 @@
 
     drawRipples();
     drawSpeedLines();
+    if (currentLevel.theme === "neon") {
+      drawNeonMotes();
+    }
     drawCheckpointIndicator();
     drawFloatingTexts();
     drawConfetti();
 
+    ctx.restore();
+  }
+
+  function drawNeonCityBackground() {
+    // Deep twilight-to-magenta neon haze
+    const haze = ctx.createLinearGradient(0, CEILING_Y, 0, GROUND_Y);
+    haze.addColorStop(0, "#090418");
+    haze.addColorStop(0.5, "#1d0b3a");
+    haze.addColorStop(0.84, "#4a145c");
+    haze.addColorStop(1, "#1e0c36");
+    ctx.fillStyle = haze;
+    ctx.fillRect(-40, CEILING_Y, view.worldW + 80, GROUND_Y - CEILING_Y);
+
+    // Twinkling night sky stars
+    for (const s of nightStars) {
+      const sx = ((s.x - cameraX * 0.03) % (view.worldW + 180) + (view.worldW + 180)) % (view.worldW + 180) - 90;
+      const alpha = 0.35 + Math.sin(globalTime * 2.4 + s.twinkle) * 0.35;
+      ctx.fillStyle = `rgba(224, 242, 254, ${Math.max(0.1, alpha)})`;
+      ctx.beginPath();
+      ctx.arc(sx, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Glowing cyber crescent moon
+    const moonX = view.worldW * 0.78;
+    const moonY = 175;
+    const moonGlow = ctx.createRadialGradient(moonX, moonY, 18, moonX, moonY, 145);
+    moonGlow.addColorStop(0, "rgba(244, 114, 182, 0.52)");
+    moonGlow.addColorStop(0.45, "rgba(56, 189, 248, 0.22)");
+    moonGlow.addColorStop(1, "rgba(56, 189, 248, 0)");
+    ctx.fillStyle = moonGlow;
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 145, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fce7f3";
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 36, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#160830";
+    ctx.beginPath();
+    ctx.arc(moonX - 11, moonY - 7, 30, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Far parallax glowing skyscraper silhouettes
+    const farSpan = cityFarTowers.length * 145;
+    const farPar = cameraX * 0.14;
+    for (let rep = -1; rep <= 2; rep++) {
+      for (const t of cityFarTowers) {
+        const sx = t.x + rep * farSpan - (farPar % farSpan);
+        if (sx + t.w < -120 || sx > view.worldW + 120) continue;
+        const topY = GROUND_Y - t.h;
+
+        ctx.fillStyle = "#110826";
+        ctx.fillRect(sx, topY, t.w, t.h);
+
+        // Glowing neon roofline rim
+        ctx.fillStyle = t.neon;
+        ctx.globalAlpha = 0.75;
+        ctx.fillRect(sx, topY, t.w, 3);
+        ctx.globalAlpha = 1;
+
+        // Antenna spire with blinking warning light
+        if (t.hasSpire) {
+          ctx.fillStyle = "#4c1d95";
+          ctx.fillRect(sx + t.w * 0.5 - 1.5, topY - 34, 3, 34);
+          const blink = Math.sin(globalTime * 4 + t.seed * 10) > 0.2;
+          ctx.fillStyle = blink ? "#fb7185" : "#4c1d95";
+          ctx.beginPath();
+          ctx.arc(sx + t.w * 0.5, topY - 35, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Lit distant window rows
+        ctx.fillStyle = t.neon;
+        for (let wy = topY + 18; wy < GROUND_Y - 18; wy += 18) {
+          for (let wx = sx + 12; wx < sx + t.w - 14; wx += 18) {
+            if (((wx * 7 + wy * 13) & 3) === 0) continue;
+            ctx.globalAlpha = 0.18 + ((wx + wy) % 3) * 0.08;
+            ctx.fillRect(wx, wy, 9, 6);
+          }
+        }
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // Aerial futuristic traffic light streaks between towers
+    for (const tr of neonTraffic) {
+      const sx = ((tr.x - cameraX * 0.22) % 2400 + 2400) % 2400 - 120;
+      if (sx < -120 || sx > view.worldW + 120) continue;
+      ctx.save();
+      ctx.globalAlpha = 0.6;
+      const g = ctx.createLinearGradient(sx, tr.y, sx - tr.len, tr.y);
+      g.addColorStop(0, tr.color);
+      g.addColorStop(1, "rgba(255, 255, 255, 0)");
+      ctx.strokeStyle = g;
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(sx, tr.y);
+      ctx.lineTo(sx - tr.len, tr.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Near parallax neon towers with animated holographic advertisements
+    const nearSpan = cityNearTowers.length * 210;
+    const nearPar = cameraX * 0.3;
+    for (let rep = -1; rep <= 2; rep++) {
+      for (const t of cityNearTowers) {
+        const sx = t.x + rep * nearSpan - (nearPar % nearSpan);
+        if (sx + t.w < -160 || sx > view.worldW + 160) continue;
+        const topY = GROUND_Y - t.h;
+
+        // Tower facade
+        const bGrad = ctx.createLinearGradient(sx, topY, sx, GROUND_Y);
+        bGrad.addColorStop(0, "#1c0f38");
+        bGrad.addColorStop(1, "#0d061f");
+        ctx.fillStyle = bGrad;
+        ctx.fillRect(sx, topY, t.w, t.h);
+
+        // Glowing neon vertical edge strips
+        ctx.fillStyle = t.neon;
+        ctx.globalAlpha = 0.85;
+        ctx.fillRect(sx, topY, 3, t.h);
+        ctx.fillRect(sx + t.w - 3, topY, 3, t.h);
+        ctx.fillRect(sx, topY, t.w, 3);
+        ctx.globalAlpha = 1;
+
+        // Animated holographic billboard advertisement
+        if (t.hasAd && t.h > 140) {
+          const adX = sx + (t.w - t.adW) * 0.5;
+          const adY = topY + t.adOffsetY;
+          const flicker = 0.78 + Math.sin(globalTime * 5 + t.x * 0.04) * 0.2;
+
+          ctx.save();
+          // Outer neon halo
+          ctx.fillStyle = t.neon;
+          ctx.globalAlpha = 0.22 * flicker;
+          ctx.beginPath();
+          ctx.roundRect(adX - 8, adY - 8, t.adW + 16, t.adH + 16, 10);
+          ctx.fill();
+
+          // Dark glass screen
+          ctx.globalAlpha = 0.94;
+          ctx.fillStyle = "#090418";
+          ctx.beginPath();
+          ctx.roundRect(adX, adY, t.adW, t.adH, 6);
+          ctx.fill();
+          ctx.strokeStyle = t.neon;
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+
+          // Animated horizontal scanline
+          const scanY = adY + 4 + ((globalTime * 36 + t.x) % (t.adH - 8));
+          ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
+          ctx.fillRect(adX + 4, scanY, t.adW - 8, 2);
+
+          // Glowing cyber ad lettering
+          ctx.fillStyle = t.neon;
+          ctx.globalAlpha = flicker;
+          ctx.font = "900 12px Inter, Segoe UI, system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(t.adText, adX + t.adW * 0.5, adY + t.adH * 0.5 + 0.5);
+          ctx.restore();
+        }
+      }
+    }
+
+    // Vibrant horizon street-level neon glow reflection
+    const streetGlow = ctx.createLinearGradient(0, GROUND_Y - 85, 0, GROUND_Y);
+    streetGlow.addColorStop(0, "rgba(244, 114, 182, 0)");
+    streetGlow.addColorStop(1, "rgba(34, 211, 238, 0.28)");
+    ctx.fillStyle = streetGlow;
+    ctx.fillRect(-40, GROUND_Y - 85, view.worldW + 80, 85);
+  }
+
+  function drawNeonMotes() {
+    ctx.save();
+    for (const m of neonMotes) {
+      const alpha = 0.35 + Math.sin(m.phase) * 0.35;
+      ctx.globalAlpha = Math.max(0.08, alpha);
+      ctx.fillStyle = m.color;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -3811,66 +4126,71 @@
 
         ctx.translate(sx, ob.y);
 
-        // Danger aura
-        const aura = ctx.createRadialGradient(0, 0, 8, 0, 0, 44);
-        aura.addColorStop(0, "rgba(239, 68, 68, 0.42)");
-        aura.addColorStop(1, "rgba(239, 68, 68, 0)");
+        // Danger aura (bright electric magenta/cyan in Neon City!)
+        const isNeonDrone = Boolean(ob.neon);
+        const auraCol = isNeonDrone ? "244, 114, 182" : "239, 68, 68";
+        const aura = ctx.createRadialGradient(0, 0, 8, 0, 0, 48);
+        aura.addColorStop(0, `rgba(${auraCol}, 0.5)`);
+        aura.addColorStop(1, `rgba(${auraCol}, 0)`);
         ctx.fillStyle = aura;
         ctx.beginPath();
-        ctx.arc(0, 0, 44, 0, Math.PI * 2);
+        ctx.arc(0, 0, 48, 0, Math.PI * 2);
         ctx.fill();
 
         // Twin spinning rotor blades
         [-22, 22].forEach((rx) => {
           const blurW = 8 + Math.abs(Math.sin(ob.rotorPhase + rx)) * 12;
-          ctx.fillStyle = "rgba(226, 232, 240, 0.72)";
+          ctx.fillStyle = isNeonDrone ? "rgba(34, 211, 238, 0.85)" : "rgba(226, 232, 240, 0.72)";
           ctx.fillRect(rx - blurW, -20, blurW * 2, 3.5);
           ctx.fillStyle = "#334155";
           ctx.fillRect(rx - 3, -17, 6, 10);
         });
 
         // Armored drone chassis
-        ctx.fillStyle = ob.hitFlash > 0 ? "#ffffff" : "#1e293b";
+        ctx.fillStyle = ob.hitFlash > 0 ? "#ffffff" : isNeonDrone ? "#120926" : "#1e293b";
         ctx.beginPath();
         ctx.roundRect(-24, -12, 48, 24, 10);
         ctx.fill();
-        ctx.strokeStyle = "#ef4444";
-        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = isNeonDrone ? "#f472b6" : "#ef4444";
+        ctx.lineWidth = 2.6;
         ctx.stroke();
 
         // Hazard chevron stripe
-        ctx.fillStyle = "#fbbf24";
+        ctx.fillStyle = isNeonDrone ? "#22d3ee" : "#fbbf24";
         ctx.fillRect(-14, 4, 28, 4);
 
-        // Glowing crimson scanner eye
-        ctx.fillStyle = "#ef4444";
+        // Glowing scanner eye
+        ctx.fillStyle = isNeonDrone ? "#f472b6" : "#ef4444";
         ctx.beginPath();
         ctx.arc(-8, -2, 6, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "#fef08a";
+        ctx.fillStyle = "#ffffff";
         ctx.beginPath();
         ctx.arc(-9.5, -3.5, 2.2, 0, Math.PI * 2);
         ctx.fill();
       } else if (ob.type === "barrier") {
-        const flicker = 0.72 + Math.sin(ob.pulse) * 0.24;
+        const flicker = 0.74 + Math.sin(ob.pulse) * 0.24;
         const beamH = ob.y2 - ob.y1;
+        const lCol = ob.neonColor || "#f87171";
 
-        // Soft glowing plasma field
-        const glow = ctx.createLinearGradient(sx - 28, 0, sx + 28, 0);
-        glow.addColorStop(0, "rgba(239, 68, 68, 0)");
-        glow.addColorStop(0.5, `rgba(239, 68, 68, ${0.42 * flicker})`);
-        glow.addColorStop(1, "rgba(239, 68, 68, 0)");
+        // Soft glowing laser/plasma field
+        const glow = ctx.createLinearGradient(sx - 32, 0, sx + 32, 0);
+        glow.addColorStop(0, "rgba(0, 0, 0, 0)");
+        glow.addColorStop(0.5, ob.neonColor ? `${ob.neonColor}77` : `rgba(239, 68, 68, ${0.42 * flicker})`);
+        glow.addColorStop(1, "rgba(0, 0, 0, 0)");
         ctx.fillStyle = glow;
-        ctx.fillRect(sx - 28, ob.y1, 56, beamH);
+        ctx.fillRect(sx - 32, ob.y1, 64, beamH);
 
-        // Core jagged laser beam
-        ctx.fillStyle = ob.hitFlash > 0 ? "#ffffff" : `rgba(248, 113, 113, ${0.85 * flicker})`;
+        // Core neon laser beam
+        ctx.globalAlpha = ob.hitFlash > 0 ? 1 : flicker;
+        ctx.fillStyle = ob.hitFlash > 0 ? "#ffffff" : lCol;
         ctx.fillRect(sx - 7, ob.y1, 14, beamH);
-        ctx.fillStyle = "#fef08a";
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = "#ffffff";
         ctx.fillRect(sx - 2.5, ob.y1, 5, beamH);
 
         // Energy crackling rings along beam
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.7)";
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.75)";
         ctx.lineWidth = 2;
         for (let y = ob.y1 + 26; y < ob.y2 - 20; y += 36) {
           const wob = Math.sin(ob.pulse * 2 + y * 0.08) * 5;
@@ -3880,16 +4200,16 @@
           ctx.stroke();
         }
 
-        // Yellow/black industrial emitter end-caps
+        // Emitter end-caps
         [ob.y1, ob.y2].forEach((ey, i) => {
           ctx.fillStyle = "#0f172a";
           ctx.beginPath();
           ctx.roundRect(sx - 20, i === 0 ? ey - 10 : ey - 8, 40, 18, 6);
           ctx.fill();
-          ctx.fillStyle = "#facc15";
+          ctx.fillStyle = ob.neonColor || "#facc15";
           ctx.fillRect(sx - 14, i === 0 ? ey - 6 : ey - 4, 10, 10);
           ctx.fillRect(sx + 4, i === 0 ? ey - 6 : ey - 4, 10, 10);
-          ctx.strokeStyle = "#ef4444";
+          ctx.strokeStyle = ob.neonColor || "#ef4444";
           ctx.lineWidth = 2;
           ctx.strokeRect(sx - 20, i === 0 ? ey - 10 : ey - 8, 40, 18);
         });
