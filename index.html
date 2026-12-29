@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0f2744">
+  <title>Jetpack Race</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="game-shell" id="gameShell">
+    <canvas id="gameCanvas" aria-label="Jetpack Race game canvas"></canvas>
+
+    <!-- Active Racing HUD -->
+    <header class="hud hidden" id="hud" aria-live="off">
+      <div class="hud-left">
+        <div class="hud-pill rank-pill" title="Current race position">
+          <span class="label">POS</span>
+          <span class="value" id="hudRank">1<small>st</small></span>
+        </div>
+        <div class="hud-pill timer-pill" title="Elapsed race time">
+          <span class="label">TIME</span>
+          <span class="value mono" id="hudTime">00:00.0</span>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div class="track-progress" aria-label="Race progress">
+          <div class="track-meta">
+            <span id="hudDistance">0 m</span>
+            <span class="track-total" id="hudTotalDistance">/ 1200 m</span>
+          </div>
+          <div class="track-bar">
+            <div class="track-fill" id="trackFill"></div>
+            <div class="track-marker rival-marker" id="rivalMarker0" title="Rival Nova"></div>
+            <div class="track-marker rival-marker" id="rivalMarker1" title="Rival Aero"></div>
+            <div class="track-marker player-marker" id="playerMarker" title="You"></div>
+            <div class="track-finish-flag" aria-hidden="true"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <div class="hud-pill speed-pill" title="Current speed">
+          <span class="label">SPD</span>
+          <span class="value mono" id="hudSpeed">0</span>
+          <span class="unit">km/h</span>
+        </div>
+        <div class="hud-pill boost-pill" title="Jetpack boost energy">
+          <span class="label">BOOST</span>
+          <div class="boost-bar">
+            <div class="boost-fill" id="boostFill"></div>
+          </div>
+        </div>
+        <button type="button" class="icon-btn" id="muteBtn" aria-label="Toggle sound" title="Toggle sound (M)">
+          <svg class="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg class="icon-sound-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+        <button type="button" class="icon-btn" id="pauseBtn" aria-label="Pause race" title="Pause (P)">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+            <rect x="6" y="4" width="4.5" height="16" rx="1.5"></rect>
+            <rect x="13.5" y="4" width="4.5" height="16" rx="1.5"></rect>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Subtle bottom-right mobile boost button (shown on touch devices during play) -->
+    <button type="button" class="touch-boost-btn hidden" id="touchBoostBtn" aria-label="Activate turbo boost">
+      <span>BOOST</span>
+    </button>
+
+    <!-- Start Screen Overlay -->
+    <section class="overlay" id="startScreen" aria-labelledby="gameTitle">
+      <div class="panel start-panel">
+        <div class="badge">SINGLE-SCREEN ARCADE RACER</div>
+        <h1 class="title" id="gameTitle">
+          <span class="title-accent">JETPACK</span> RACE
+        </h1>
+        <p class="subtitle">
+          Launch across the skyway canyon, thread through boost rings, and beat your rivals to the checkered gantry.
+        </p>
+
+        <div class="controls-grid" aria-label="Game controls">
+          <div class="control-item">
+            <kbd>Space</kbd><span class="or">/</span><kbd>↑</kbd><span class="or">/</span><kbd>Hold</kbd>
+            <span class="ctrl-desc">Jetpack Thrust</span>
+          </div>
+          <div class="control-item">
+            <kbd>←</kbd><kbd>→</kbd><span class="or">/</span><kbd>A</kbd><kbd>D</kbd>
+            <span class="ctrl-desc">Pitch &amp; Pace</span>
+          </div>
+          <div class="control-item">
+            <kbd>Shift</kbd>
+            <span class="ctrl-desc">Turbo Boost</span>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button type="button" class="btn btn-primary" id="startBtn">
+            <span>START RACE</span>
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+              <polygon points="6 4 20 12 6 20 6 4"></polygon>
+            </svg>
+          </button>
+        </div>
+
+        <div class="best-row hidden" id="startBestRow">
+          Best Time: <strong class="mono" id="startBestTime">--:--.-</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause Overlay -->
+    <section class="overlay hidden" id="pauseScreen" aria-labelledby="pauseTitle">
+      <div class="panel compact-panel">
+        <h2 class="overlay-title" id="pauseTitle">PAUSED</h2>
+        <p class="subtitle">Ready to fire up the thrusters again?</p>
+        <div class="actions stack-sm">
+          <button type="button" class="btn btn-primary" id="resumeBtn">RESUME</button>
+          <button type="button" class="btn btn-secondary" id="pauseRestartBtn">RESTART</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Finish Overlay -->
+    <section class="overlay hidden" id="finishScreen" aria-labelledby="finishTitle">
+      <div class="panel finish-panel">
+        <div class="finish-place" id="finishPlace">1ST PLACE</div>
+        <h2 class="overlay-title" id="finishTitle">FINISH!</h2>
+        <div class="new-record hidden" id="newRecordBadge">NEW BEST TIME</div>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">Time</span>
+            <span class="stat-value mono" id="statTime">00:00.0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Best</span>
+            <span class="stat-value mono" id="statBest">--:--.-</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Top Speed</span>
+            <span class="stat-value mono" id="statSpeed">0 km/h</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Rings</span>
+            <span class="stat-value mono" id="statRings">0 / 0</span>
+          </div>
+        </div>
+
+        <div class="actions stack-sm">
+          <button type="button" class="btn btn-primary" id="restartBtn">
+            <span>RACE AGAIN</span>
+          </button>
+          <button type="button" class="btn btn-secondary" id="menuBtn">TITLE SCREEN</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Countdown Banner -->
+    <div class="countdown hidden" id="countdown" aria-live="assertive">3</div>
+
+    <!-- Subtle hint chip shown briefly during flight -->
+    <div class="hint-toast hidden" id="hintToast">Hold Space / Tap to fire jetpack</div>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>
