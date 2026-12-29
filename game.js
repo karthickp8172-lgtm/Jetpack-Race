@@ -1192,7 +1192,8 @@
       if (state === STATE.START || state === STATE.GAME_OVER) {
         startRace(currentLevelIndex);
       } else if (state === STATE.LEVEL_COMPLETE) {
-        startRace((currentLevelIndex + 1) % LEVELS.length);
+        const nextIdx = currentLevelIndex < LEVELS.length - 1 ? currentLevelIndex + 1 : 0;
+        startRace(isLevelUnlocked(nextIdx) ? nextIdx : currentLevelIndex);
       } else if (state === STATE.PAUSED) {
         resumeRace();
       }
@@ -1220,6 +1221,17 @@
     clearInputs();
     if (state === STATE.PLAYING) {
       pauseRace();
+    }
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      clearInputs();
+      if (state === STATE.PLAYING) {
+        pauseRace();
+      } else {
+        sound.setJetIntensity(0, false);
+      }
     }
   });
 
@@ -1293,8 +1305,17 @@
   resetProgressBtn.addEventListener("click", () => {
     progress = createDefaultProgress();
     saveProgress();
+    bestScore = 0;
+    bestTime = null;
+    writeStorage(BEST_SCORE_KEY, "0");
+    writeStorage(BEST_TIME_KEY, "");
+    if (lockNoticeTimer !== null) {
+      window.clearTimeout(lockNoticeTimer);
+      lockNoticeTimer = null;
+    }
+    lockNoticeEl.classList.add("hidden");
     applyLevelConfig(0);
-    renderLevelCards();
+    refreshStartBest();
     resetWorld(true);
   });
 
@@ -2360,6 +2381,11 @@
     sound.setJetIntensity(0, false);
     resetWorld(true);
     refreshStartBest();
+    if (levelTransitionTimer !== null) {
+      window.clearTimeout(levelTransitionTimer);
+      levelTransitionTimer = null;
+    }
+    levelTransitionEl.classList.add("hidden");
     hintToastEl.classList.add("hidden");
     fuelWarningEl.classList.add("hidden");
     cpBannerEl.classList.add("hidden");
@@ -2433,6 +2459,7 @@
 
   function resumeRace() {
     if (state !== STATE.PAUSED) return;
+    lastFrameTime = performance.now();
     state = STATE.PLAYING;
     sound.resumeMusic();
     setOverlayVisibility();
@@ -2614,6 +2641,11 @@
       goCheckpointsEl.textContent = `${nextCheckpointIndex} / ${checkpoints.length}`;
     }
 
+    if (levelTransitionTimer !== null) {
+      window.clearTimeout(levelTransitionTimer);
+      levelTransitionTimer = null;
+    }
+    levelTransitionEl.classList.add("hidden");
     hintToastEl.classList.add("hidden");
     fuelWarningEl.classList.add("hidden");
     cpBannerEl.classList.add("hidden");
@@ -3142,8 +3174,8 @@
         }
         const topY = plat.y - racer.radius;
         const botY = plat.y + plat.h + racer.radius;
-        // Landing on top of platform
-        if (racer.vy >= 0 && racer.y >= topY && racer.y <= plat.y + 8) {
+        // Landing on top of platform (wider catch window prevents fast dives slipping through moving decks)
+        if (racer.vy >= 0 && racer.y >= topY && racer.y <= plat.y + 12) {
           if (!wasGrounded && racer.vy > 170 && emitFx) {
             triggerSquash(racer, 1.13);
             sound.playThud(racer.vy / 720);
@@ -4188,45 +4220,81 @@
   }
 
   // ---------------------------------------------------------------------------
-  // HUD Updates
+  // HUD Updates (Dirty-checked to avoid redundant layout/DOM writes)
   // ---------------------------------------------------------------------------
+  const hudCache = {
+    rank: -1,
+    time: "",
+    score: -1,
+    dist: -1,
+    speed: -1,
+    fuel: -1,
+    boost: -1,
+    cp: "",
+    smooth: "",
+  };
+
   function updateHUD() {
     const rank = getPlayerRank();
-    hudRankEl.innerHTML = `${rank}<small>${ordinal(rank)}</small>`;
+    if (rank !== hudCache.rank) {
+      hudCache.rank = rank;
+      hudRankEl.innerHTML = `${rank}<small>${ordinal(rank)}</small>`;
+    }
 
     // Countdown race timer with urgency states
-    hudTimeEl.textContent = formatTime(timeLeft);
+    const timeStr = formatTime(timeLeft);
+    if (timeStr !== hudCache.time) {
+      hudCache.time = timeStr;
+      hudTimeEl.textContent = timeStr;
+    }
     timerPillEl.classList.toggle("bonus", timerBonusFlash > 0);
     timerPillEl.classList.toggle("critical", timerBonusFlash <= 0 && timeLeft <= 10);
     timerPillEl.classList.toggle("warn", timerBonusFlash <= 0 && timeLeft > 10 && timeLeft <= 20);
 
     // Live racing score & smooth flight badge
-    hudScoreEl.textContent = score.toLocaleString();
+    if (score !== hudCache.score) {
+      hudCache.score = score;
+      hudScoreEl.textContent = score.toLocaleString();
+    }
     scorePillEl.classList.toggle("bump", scoreBumpTimer > 0);
     const showSmooth = state === STATE.PLAYING && smoothStreakSec >= 2.0;
     hudSmoothChipEl.classList.toggle("hidden", !showSmooth);
     if (showSmooth) {
       const m = getSmoothMultiplier();
-      hudSmoothChipEl.textContent = `SMOOTH ×${m.toFixed(2).replace(/\.00$/, "")}`;
+      const smoothTxt = `SMOOTH ×${m.toFixed(2).replace(/\.00$/, "")}`;
+      if (smoothTxt !== hudCache.smooth) {
+        hudCache.smooth = smoothTxt;
+        hudSmoothChipEl.textContent = smoothTxt;
+      }
     }
 
     const meters = clamp(Math.round(player.x / PIXELS_PER_METER), 0, RACE_DISTANCE_M);
-    hudDistanceEl.textContent = `${meters} m`;
+    if (meters !== hudCache.dist) {
+      hudCache.dist = meters;
+      hudDistanceEl.textContent = `${meters} m`;
+    }
 
     const pct = clamp((player.x / FINISH_X) * 100, 0, 100);
-    trackFillEl.style.width = `${pct}%`;
-    playerMarkerEl.style.left = `${pct}%`;
+    trackFillEl.style.width = `${pct.toFixed(2)}%`;
+    playerMarkerEl.style.left = `${pct.toFixed(2)}%`;
 
     rivals.forEach((r, idx) => {
       const rPct = clamp((r.x / FINISH_X) * 100, 0, 100);
-      rivalMarkerEls[idx].style.left = `${rPct}%`;
+      rivalMarkerEls[idx].style.left = `${rPct.toFixed(2)}%`;
     });
 
     const speedKmh = Math.max(0, Math.round(player.vx * 0.145));
-    hudSpeedEl.textContent = String(speedKmh);
+    if (speedKmh !== hudCache.speed) {
+      hudCache.speed = speedKmh;
+      hudSpeedEl.textContent = String(speedKmh);
+    }
 
     const boostPct = clamp(player.boostEnergy, 0, 100);
-    boostFillEl.style.width = `${boostPct}%`;
+    const boostRound = Math.round(boostPct);
+    if (boostRound !== hudCache.boost) {
+      hudCache.boost = boostRound;
+      boostFillEl.style.width = `${boostRound}%`;
+    }
     boostPillEl.classList.toggle("ready", boostPct >= 16);
     touchBoostBtn.classList.toggle("depleted", boostPct < 16 || player.fuelEmpty);
 
@@ -4288,21 +4356,32 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Rendering Pipeline
+  // Rendering Pipeline (Cached gradients for smooth desktop 60–144 FPS)
   // ---------------------------------------------------------------------------
+  let cachedSkyGrad = null;
+  let cachedSkyKey = "";
+
+  function getCachedSkyGrad() {
+    const key = `${currentLevelIndex}:${Math.round(view.cssH)}`;
+    if (cachedSkyGrad && cachedSkyKey === key) return cachedSkyGrad;
+    const skyColors = currentLevel.sky;
+    const g = ctx.createLinearGradient(0, 0, 0, view.cssH);
+    g.addColorStop(0, skyColors[0]);
+    g.addColorStop(0.46, skyColors[1]);
+    g.addColorStop(0.76, skyColors[2]);
+    g.addColorStop(0.88, skyColors[3]);
+    g.addColorStop(1, skyColors[4]);
+    cachedSkyGrad = g;
+    cachedSkyKey = key;
+    return g;
+  }
+
   function render() {
     ctx.save();
     ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
 
-    // Fill outer background gradient (edge-to-edge full bleed, themed per level)
-    const skyColors = currentLevel.sky;
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, view.cssH);
-    skyGrad.addColorStop(0, skyColors[0]);
-    skyGrad.addColorStop(0.46, skyColors[1]);
-    skyGrad.addColorStop(0.76, skyColors[2]);
-    skyGrad.addColorStop(0.88, skyColors[3]);
-    skyGrad.addColorStop(1, skyColors[4]);
-    ctx.fillStyle = skyGrad;
+    // Fill outer background gradient (cached per level/height)
+    ctx.fillStyle = getCachedSkyGrad();
     ctx.fillRect(0, 0, view.cssW, view.cssH);
 
     // Transform into logical world coordinates with subtle screen shake
